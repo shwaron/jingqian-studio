@@ -11,7 +11,7 @@ const tag=(label,cls='')=>`<span class="tag ${cls}">${esc(label)}</span>`;
 const empty=(title,sub,actions='',ic='clapperboard')=>`<div class="empty panel">${I(ic)}<h2>${title}</h2><p class="dim">${sub}</p><div class="row wrap">${actions}</div></div>`;
 const nav=[['home','项目','folders'],['flow','工作流','workflow'],['script','剧本','scroll-text'],['assets','资产','images'],['board','分镜','panels-top-left'],['shoot','生成','clapperboard'],['edit','剪辑','film'],['cost','预算','wallet']];
 const decisions={approve:['已通过','green','circle-check'],change:['待修改','red','message-square-more'],pending:['待审核','warn','circle-dashed']};
-const ops={ingest:'导入实片',assemble:'合成影片',recover:'复用已验收片',submit:'提交生成',resume:'同步平台任务',director:'导演助理',preview:'生成分镜预演'};
+const ops={seedream:'Seedream 生图',ingest:'导入实片',assemble:'合成影片',recover:'复用已验收片',submit:'提交生成',resume:'同步平台任务',director:'导演助理',preview:'生成分镜预演'};
 const taskNames={script:'编剧拆镜',rewrite:'按意见改稿',audit:'分镜审读'};
 const dialog=$('#modal'), toast=$('#toast'), csrf=$('meta[name=studio]').content;
 const params=new URLSearchParams(location.search);
@@ -84,6 +84,7 @@ function poll(id,jid,retriesLeft=3){
 }
 function showJob(j){
  if(j?.status==='failed')alertMsg(j.error,true);
+ else if(j?.op==='seedream'&&!dialog.open&&D.proposals.some(p=>p.id===j.proposal))proposal(j.proposal);
  else if(j?.op==='director'&&D.proposals.length&&!dialog.open)proposal(D.proposals[0].id);
  else alertMsg((ops[j?.op]||'任务')+'已完成')
 }
@@ -315,7 +316,7 @@ function assetsPage(){
   const used=f?[i-1,i].filter(j=>B.shots[j]):usage(a.key);
   return `<button class="card" data-a="${f?'frame:'+i:'asset:'+a.key}">${img(f?frame(i):assetSrc(a),a.name||key(i),f?'portrait':'assetSheet')}<div class="p16 lines"><div class="spread"><h3>${esc(f?key(i):a.name)}</h3>${tag(f?(a.sha?'已就绪':'待补图'):a.kind,f&&a.sha?'green':'')}</div><p>${f?idList(used):esc(a.note)}</p>${f?'':`<small>${esc(a.key)}　·　${a.profile?.states.length||0} 个状态　·　${used.length} 镜</small>`}</div></button>`
  }).join('');
- return section('资产库','角色、场景与道具统一维护，关键帧在相邻两镜间共用',btn('showMap:matrix','绑定表','table-2','out')+btn('assetEdit:new','新建资产','plus','out')+btn('frames','关键帧 '+B.frames.filter(x=>x.sha).length+' / '+B.frames.length,'images','hot'),
+ return section('资产库','角色、场景与道具统一维护，关键帧在相邻两镜间共用',artButton()+btn('inbox','草案 '+D.proposals.filter(p=>p.kind==='harness').length,'inbox','out')+btn('showMap:matrix','绑定表','table-2','out')+btn('assetEdit:new','新建资产','plus','out')+btn('frames','关键帧 '+B.frames.filter(x=>x.sha).length+' / '+B.frames.length,'images','hot'),
  `<div class="row wrap">${kinds.map(k=>btn('kind:'+k,k,'',k===category?'active':'')).join('')}</div>${cards?'<div class="gallery">'+cards+'</div>':empty('这里还没有素材','先补充分镜或建立设定。',btn('assetEdit:new','添加资产','plus','out'),'image-plus')}`)
 }
 const usage=k=>B.shots.flatMap((s,i)=>s.refs?.includes(k)?[i]:[]);
@@ -326,7 +327,7 @@ function saveAsset(k){return saveProfile(k)}
 function frameDetail(i){
  const list=[i-1,i].filter(x=>B.shots[x]);
  const txt=[B.look,B.shots[i-1]?.exit,B.shots[i]?.entry].filter((x,j,l)=>x&&j===l.indexOf(x)).join('\n');
- modal('关键帧　'+key(i),`<div class="detail">${img(frame(i),key(i))}<div class="stack">${usedBy(list)}<h4>绘制要求</h4><pre id="framePrompt">${esc(txt)}</pre>${btn('copy:frame','复制绘制要求','copy','out')}<p class="hint">上传 9∶16 PNG，长边不超过 4096 像素，文件小于 22 MB。更换后从新版本重新审核，接点之后的实片需要重新核对。</p></div></div>`,btn('upload:frame:'+key(i),frame(i)?'更换关键帧':'上传关键帧','upload','hot'),'wide')
+ modal('关键帧　'+key(i),`<div class="detail">${img(frame(i),key(i))}<div class="stack">${usedBy(list)}<h4>绘制要求</h4><pre id="framePrompt">${esc(txt)}</pre>${btn('copy:frame','复制绘制要求','copy','out')}<p class="hint">上传 9∶16 PNG，长边不超过 4096 像素，文件小于 22 MB。更换后从新版本重新审核，接点之后的实片需要重新核对。</p></div></div>`,artButton(key(i))+btn('upload:frame:'+key(i),frame(i)?'更换关键帧':'上传关键帧','upload','hot'),'wide')
 }
 
 
@@ -537,6 +538,9 @@ async function openProject(id){
 async function act(trigger){
  const [a,k,x]=trigger.dataset.a.split(':');
  const i=+k,active=D?.progress?.active;
+ if(a==='art')return artEditor(k);
+ if(a==='reviewArt')return reviewArt();
+ if(a==='drawArt')return drawArt();
  if(flowActs.has(a))return routeFlow(a,k,x,trigger);
  switch(a){
  case 'close':return hide();
@@ -675,6 +679,7 @@ async function init(){
  }
  if(params.get('map')==='matrix')flowView='matrix';
  if(nav.some(x=>x[0]===params.get('view')))go(params.get('view'));
+ if(params.get('seedream')){artEditor(params.get('seedream'),params.get('model'));return}
  if(linked&&params.get('view')==='assets')assetDetail(linked.key);
  const planIndex=B.shots.findIndex(s=>s.id===params.get('inputs'));
  if(planIndex>=0){setFocus(planIndex);showInput(planIndex);return}

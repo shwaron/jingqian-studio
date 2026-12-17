@@ -22,11 +22,12 @@ import workspace as w
 import director
 import workflow
 import binding
+import seedream
 from pipeline import Pipeline
 
 PORT=18736
 WEB=ROOT/"web"
-BG={"submit","resume","ingest","assemble","director","recover","preview"}
+BG={"seedream","submit","resume","ingest","assemble","director","recover","preview"}
 GATE=threading.Lock()
 BUSY={}
 
@@ -36,6 +37,7 @@ def link(root,file):
 def scenes(root):
     with GATE:busy=BUSY.get(root.name)
     current=w.index(root)
+    current["art"]=seedream.catalog(root,current["b"],current["inputs"])
     current["harnessConfig"]=workflow.client_config()
     current["bindingGuide"]=dict(modes=binding.MODES,headings=binding.HEADINGS,fields=binding.FIELDS,
                           prompts={a["key"]:binding.draw_prompt(a,current["b"]["look"]) for a in current["b"].get("assets",[])})
@@ -52,6 +54,8 @@ def dispatch(p,a,file=None):
         b=board(p,True)
         require(a.get("version")==b["version"],"项目版本已变化。刷新页面后重试。")
         s=a.get("shot")
+        if op=="artPlan":return seedream.plan(p,b,a.get("key"),a.get("model",""),a.get("prompt",""))
+        if op=="seedream":return seedream.generate(p,b,a)
         if op=="review":
             require(w.ready(b),"补齐关键帧后才可审核")
             require(a.get("base")==review_for(p,b).get("time"),"审核已被更新，请刷新后重试")
@@ -131,7 +135,8 @@ def queue(app,p,a,file):
         BUSY[p.name]=jid
     def execute():
         try:
-            dispatch(p,a,file)
+            result=dispatch(p,a,file)
+            if job["op"]=="seedream":job.update(proposal=result["id"],shot=a["key"])
             job.update(status="done")
         except Exception as e:
             message=str(e)[:260] if isinstance(e,(ValueError,FileNotFoundError)) else "未完成，请检查项目或模型配置"
@@ -199,7 +204,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if route=="/":return self.out(200,(WEB/"index.html").read_text(encoding="utf-8").replace("__SESSION__",self.server.token).encode(),"text/html; charset=utf-8")
             if route=="/health":return self.out(200,{"app":"jingqian-studio","root":self.server.instance})
-            if route in ("/style.css","/studio.js","/acting.js","/flow.js","/flow.css","/lucide.min.js"):return serve_file(self,WEB/route[1:])
+            if route in ("/style.css","/studio.js","/acting.js","/flow.js","/flow.css","/seedream.js","/lucide.min.js"):return serve_file(self,WEB/route[1:])
             if route=="/api/proposal-image":
                 p=project(args["id"]);k=args["proposal"]
                 require(re.fullmatch("[0-9a-f]{28}",k),"无效草案")

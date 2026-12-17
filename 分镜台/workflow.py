@@ -3,6 +3,7 @@ from pathlib import Path
 from collections import Counter
 import json
 import sys
+import re
 import binding
 import routing
 from board import (ROOT,project,board,read,put,digest,require,now,stamp,review_for,
@@ -175,9 +176,44 @@ def applicable(p,b,item):
             (not item.get("reviewBase") or item["reviewBase"]==fingerprint(review_for(p,b))))
 
 def proposal_png(p,item):
-    import re
     media=item["media"];sha=media["sha"]
     require(re.fullmatch("[0-9a-f]{64}",sha),"素材版本号错误")
     path=p/"library"/(sha+".png")
     require(path.is_file() and digest(path)==sha,"待审核素材已丢失")
     return path
+
+def stage(p,b,doc,label,report,extra=None):
+    require(isinstance(label,str) and 0<len(label.strip())<=160,"草案说明限 1 到 160 字")
+    base_review=fingerprint(review_for(p,b))
+    key=fingerprint(dict(version=b["version"],draft=doc,review=base_review,label=label,media=extra))[:28]
+    target=p/"proposals"/(key+".json")
+    if not target.exists():
+        put(target,dict(id=key,kind="harness",time=now(),version=b["version"],reviewBase=base_review,
+                        data=doc,label=label,impact=report,media=extra))
+    result=read(target)
+    return dict(**report,id=key,status=result.get("decision","pending"),
+                humanReview=f"http://127.0.0.1:18736/?id={b['project']}&view=flow&proposal={key}",
+                message="此前已退回，请读取意见并修订后另交。" if result.get("decision")=="returned" else "已保存到本机草案箱，等待用户在工作台决定。当前项目、审核与视频任务未改变。")
+
+def stage_art(p,b,key,file,label,origin=None):
+    frame=re.fullmatch("K[0-9]{2}",key)
+    require((frame and int(key[1:])<len(b["frames"])) or key in entity_map(b),"镜号或资产不存在")
+    from PIL import Image
+    require(0<file.stat().st_size<22_000_000,"单张图片需小于 22 MB")
+    with Image.open(file) as im:
+        width,height=im.size
+        require(im.format=="PNG" and max(im.size)<=4096 and min(im.size)>0,"PNG 长边须不超过 4096")
+        if frame:require(abs(width/height-9/16)<.012 and width>=300,"关键帧须为竖屏 9:16，宽至少 300")
+        im.verify()
+    sha=w.pack_frame(p,file)
+    previous=b["frames"][int(key[1:])]["sha"] if frame else entity_map(b)[key].get("sha")
+    require(previous!=sha,"素材与当前图片相同")
+    affected=[i for i in (int(key[1:])-1,int(key[1:])) if 0<=i<len(b["shots"])] if frame else w.usage(b,key)
+    if not frame:
+        affected_video=[i for i in affected if any(c["key"]==key for c in routing.files_for(b["shots"][i]))]
+    else:affected_video=affected
+    report=dict(version=b["version"],direct=[f"S{i+1:02}" for i in affected],
+                relay=[f"S{i+1:02}" for i in range(min(affected_video),len(b["shots"]))] if affected_video else [],issues=[])
+    media=dict(key=key,sha=sha,width=width,height=height)
+    if origin:media["origin"]=origin
+    return stage(p,b,read(p/"story.json"),label,report,media)

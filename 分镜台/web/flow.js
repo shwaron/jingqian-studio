@@ -241,6 +241,7 @@ function dock(){
   <button class="profileThumb" data-a="asset:${a.key}">${img(assetSrc(a),a.name)}</button>
   ${head(a.name,btn('asset:'+a.key,'完整设定','book-open','text'))}
   <p>${esc(a.profile?.identity||a.note)}</p>
+  ${artButton(a.key)}
   ${currentBind(a,x,i)}
   ${log?`<details><summary>相关表演与台词</summary>${log}</details>`:''}
   ${btn('compare:'+a.key,'跨镜对照 · '+usage(a.key).length+' 镜','columns-2','out')}
@@ -301,7 +302,7 @@ function showDossier(k){
  ${st.map(v=>`<article class="specState"><div class="spread"><h4>${esc(v.name)}</h4><time>${esc(v.id)}</time></div><p>${esc(v.note)}</p>
  <div class="row wrap">${ids.filter(i=>picked(B.shots[i],k)?.state===v.id).map(i=>btn('bindings:'+i+':'+k,sid(i),'link-2','usage')).join('')||'<small>待使用</small>'}</div></article>`).join('')}`:''}
  ${voices.length?`<details><summary>台词归属　${voices.length} 句</summary>${voices.join('')}</details>`:''}</div></div>`,
- btn('compare:'+k,'跨镜对照','columns-2','out')+btn('assetEdit:'+k,'编辑设定','pencil','out')+btn('upload:frame:'+k,a.sha?'更换参考图':'上传参考图','upload','hot'),'wide');
+ btn('compare:'+k,'跨镜对照','columns-2','out')+btn('assetEdit:'+k,'编辑设定','pencil','out')+artButton(k)+btn('upload:frame:'+k,a.sha?'更换参考图':'上传参考图','upload','hot'),'wide');
  const picker=$('#artFocus');
  if(picker)picker.onchange=()=>{
   try{localStorage.setItem(thumbKey(a),picker.value)}catch{return alertMsg('无法保存缩略图偏好',true)}
@@ -447,7 +448,7 @@ function checkFlow(){
  <div class="lines"><small>建议下一步</small><p>${esc(D.flow.next.action)}</p></div>`,btn('close','完成','check','hot'))
 }
 async function copyField(k){
- const content=$('#'+k).textContent;
+ const el=$('#'+k),content=el.value??el.textContent;
  try{await navigator.clipboard.writeText(content);alertMsg('已复制到剪贴板')}
  catch{modal('复制文字',field('copyData','按 Ctrl+C 复制以下内容',content,9));$('#copyData').select()}
 }
@@ -461,7 +462,7 @@ function showHarness(){
  <pre id="cliText">${esc(invoke)} studio_status --project ${esc(B.project)}${B.shots.length?'\n'+esc(invoke)+' studio_shot --project '+esc(B.project)+' --shot '+sid(sel):''}</pre>
  <div class="spread"><h4>给智能体的任务</h4>${btn('copyField:agentTask','复制任务','copy','text')}</div>
  <pre id="agentTask">打开镜前项目 ${esc(B.project)}，用 studio_status 核对当前版本。${B.shots.length?'读取 '+sid(sel)+' 的镜头设计及关联资产，检查台词归属、动作主体、手持关系和接帧。':'从 studio_story 读取简报和 schema，编写有设定与绑定的完整分镜。'}有修改时先用 studio_preview 验证，然后用 studio_propose 提交草案，将 humanReview 链接交给我。等我确认，保留现有审核记录。</pre>
- <div class="hint">命令行可独立运行。图片通过 studio_image 按需读取。使用 studio_stage_png 送审本地图片。工具不提供代审、提交付费生成或验收实片的操作。</div>`,
+ <div class="hint">命令行可独立运行。用 studio_seedream 预览生图并交给用户确认。图片通过 studio_image 按需读取，studio_stage_png 可送审本地图片。工具不提供代审、提交付费生成或验收实片的操作。</div>`,
  btn('inbox','查看草案','inbox','out')+btn('close','完成','check','hot'),'wide')
 }
 async function openInbox(){
@@ -521,6 +522,7 @@ function harnessProposal(p){
  <div class="lines"><p>直接影响　${ids(p.impact.direct)}　 ·　接帧重检　${ids(p.impact.relay)}</p>
  ${m?'':'<p>提示词变化　'+ids(p.impact.changedPrompts)+'</p>'}</div>
  ${compare}
+ ${m?.origin?`<details><summary>Seedream 文生图原件 · 核对提示词与来源</summary><p>${esc(m.origin.model)}　·　${time(m.origin.created)}</p><pre>${esc(m.origin.prompt)}</pre><small>SHA-256　${esc(m.sha)}</small></details>`:''}
  ${p.impact.issues?.length?`<details><summary>场记提示 · ${p.impact.issues.length} 项</summary><div class="lines padtop">${p.impact.issues.map(d=>`<p>${esc(d.id)}　${esc(d.message)}</p>`).join('')}</div></details>`: ''}
  <div class="hint">采纳会保留当前版本，另存新版本并重新审核分镜。采纳不会触发视频生成。</div>
  ${field('hFeedback','退回意见 · 仅退回时必填','',2)}`,
@@ -593,6 +595,7 @@ function orderedPlan(i){
  <small>${esc(model().name)}　·　${r.settings.resolution}　·　${s.seconds} 秒　·　无声</small></div>
  ${p?`<p>${p.policy!=='auto'?'自动建议'+(p.auto==='frames'?'首尾帧':'全能参考')+'。':''}${esc(p.reason)}</p>`:''}
  ${imagePlan(i)}
+ ${artOrigins(r)}
  <p class="planLimit">${r.mode==='reference'?'所有图片按编号作为参考图发送。图片 1、2 引导起止构图，模型可能偏离指定画面，验收时需对照。':'只发送首帧和尾帧。角色、场景与道具设定通过画面及提示词体现。'}</p>
  ${r.images[0].source==='waiting_for_tail'?`<div class="hint">图片 1 暂用 ${key(i)} 预览。${sid(i-1)} 验收后才换成真实尾帧，付费前会再次显示供你核对。</div>`:''}
  ${skip.length?`<small>未单独发送　${skip.map(x=>esc(x.name)+(r.mode==='frames'?'':'（'+esc(x.excluded)+'）')).join('、')}</small>`:''}

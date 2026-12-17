@@ -13,7 +13,7 @@ if LIBS.is_dir():
     site.addsitedir(str(LIBS))   # pywin32's .pth registers its own DLLs on Windows.
 import board as base
 import routing
-from board import board,require,read,put,review_for,lock,fingerprint
+from board import board,require,read,put,review_for,lock
 import workspace as w, workflow as flow, binding, director
 from pydantic import BaseModel, Field, ConfigDict, create_model
 
@@ -241,18 +241,12 @@ def prepare(p,b,changes,story):
                           if s.get("inputPlan") and s["id"] in report["direct"]]
     return doc,report
 
-def stage(p,b,doc,label,report,extra=None):
-    require(isinstance(label,str) and 0<len(label.strip())<=160,"草案说明限 1 到 160 字")
-    base_review=fingerprint(review_for(p,b))
-    key=fingerprint(dict(version=b["version"],draft=doc,review=base_review,label=label,media=extra))[:28]
-    target=p/"proposals"/(key+".json")
-    if not target.exists():
-        put(target,dict(id=key,kind="harness",time=base.now(),version=b["version"],reviewBase=base_review,
-                        data=doc,label=label,impact=report,media=extra))
-    result=read(target)
-    return dict(**report,id=key,status=result.get("decision","pending"),
-                humanReview=f"http://127.0.0.1:18736/?id={b['project']}&view=flow&proposal={key}",
-                message="此前已退回，请读取意见并修订后另交。" if result.get("decision")=="returned" else "已保存到本机草案箱，等待用户在工作台决定。当前项目、审核与视频任务未改变。")
+@expose
+def studio_seedream(project:str,key:str,model:str="",prompt:str="")->dict[str,Any]:
+    """只读预览 Seedream 文生图参数、费用估算、原图来源及用户审核链接。key 为角色、场景、道具编号或 K00 等。自定义词仅预览，需在工作台核对填入。不会扣费或提交。"""
+    import seedream
+    with current(project) as (p,b):
+        return seedream.plan(p,b,key,model,prompt)
 
 @expose
 def studio_preview(project:str,version:str,changes:list[Change]|None=None,story:dict[str,Any]|None=None,include_prompts:bool=False)->dict[str,Any]:
@@ -267,7 +261,7 @@ def studio_propose(project:str,version:str,label:str,changes:list[Change]|None=N
     """提交修订草案，返回审核链接。相同版本和内容可幂等重试。不会改动当前稿或触发生成。"""
     with current(project,version) as (p,b):
         doc,report=prepare(p,b,changes,story)
-        return stage(p,b,doc,label,report)
+        return flow.stage(p,b,doc,label,report)
 
 @expose
 def studio_proposal(project:str,proposal_id:str,include_story:bool=False)->dict[str,Any]:
@@ -289,22 +283,7 @@ def studio_stage_png(project:str,version:str,key:str,filename:str,label:str)->di
         require(re.fullmatch(r"[\w.-]{1,120}\.png",filename,re.IGNORECASE),"只允许 inbox 内的 PNG 文件名")
         inbox=p/"inbox";file=inbox/filename
         require(file.is_file() and inbox.resolve()==inbox and file.resolve().parent==inbox,"请先将 PNG 放入项目的 inbox 文件夹")
-        frame=re.fullmatch("K[0-9]{2}",key)
-        require((frame and int(key[1:])<len(b["frames"])) or key in flow.entity_map(b),"镜号或资产不存在")
-        from PIL import Image
-        require(0<file.stat().st_size<22_000_000,"单张图片需小于 22 MB")
-        with Image.open(file) as im:
-            width,height=im.size
-            require(im.format=="PNG" and max(im.size)<=4096 and min(im.size)>0,"PNG 长边须不超过 4096")
-            if frame:require(abs(width/height-9/16)<.012 and width>=300,"关键帧须为竖屏 9:16，宽至少 300")
-            im.verify()
-        sha=w.pack_frame(p,file)
-        previous=b["frames"][int(key[1:])]["sha"] if frame else flow.entity_map(b)[key].get("sha")
-        require(previous!=sha,"素材与当前图片相同")
-        affected=[i for i in (int(key[1:])-1,int(key[1:])) if 0<=i<len(b["shots"])] if frame else w.usage(b,key)
-        report=dict(version=b["version"],direct=[f"S{i+1:02}" for i in affected],
-                    relay=[f"S{i+1:02}" for i in range(min(affected),len(b["shots"]))] if frame and affected else [],issues=[])
-        return stage(p,b,read(p/"story.json"),label,report,dict(key=key,sha=sha,width=width,height=height))
+        return flow.stage_art(p,b,key,file,label)
 
 @expose(write=True)
 def studio_export(project:str,version:str,preview:bool=False)->dict[str,Any]:
