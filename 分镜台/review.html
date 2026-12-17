@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>镜前 · 分镜审核</title>
+<style>
+:root{color-scheme:dark;--ink:#f3eee4;--paper:#161b1e;--edge:#374145;--soft:#aab8ba;--orange:#ffb66f;--jade:#92dbc6}
+*{box-sizing:border-box}body{margin:0;background:#101416;color:var(--ink);font:15px/1.65 "Microsoft Yahei",sans-serif}main{width:min(1440px,94%);margin:auto;padding:0 0 28px}h1,h2,p,figure{margin:0}button,textarea{font:inherit;color:inherit;border-radius:7px;border:1px solid var(--edge);background:#1c2225}button{font-size:14px;cursor:pointer;padding:8px 14px;transition:background .15s}button:hover{background:#333c3e}button:disabled{opacity:.45;cursor:default}button:focus-visible,textarea:focus-visible{outline:2px solid var(--orange)}button.primary{color:#162226;background:var(--orange);border:1px solid var(--orange);font-weight:700}button.primary:hover{background:#ffd1a5}small,.muted,footer{color:var(--soft);font-size:13px}header,.row,.group,footer,figcaption{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.group{justify-content:start;gap:9px}header{padding:17px 0;border-bottom:1px solid var(--edge)}header strong{font-size:20px;letter-spacing:2px}.logo{border-radius:50%;background:#ff9c5b;color:#12191c;padding-left:2px;display:grid;place-items:center;width:31px;height:31px;font-size:14px}.mono,.code,time{font:14px/1.5 Consolas,monospace;font-variant-numeric:tabular-nums;letter-spacing:.5px}.code{color:var(--orange);font-weight:700}#status{color:var(--jade);font-size:14px}.title{padding:17px 0}.title .group{gap:18px;align-items:center}h1{font-size:32px;font-family:"Noto Serif SC",SimSun,serif;letter-spacing:2px}.title p{font-size:14px;color:#c3cecc;max-width:670px}nav{display:grid;grid-template-columns:repeat(var(--n),minmax(125px,1fr));gap:8px;overflow-x:auto;padding-bottom:14px;scrollbar-width:thin}nav button{text-align:left;display:flex;align-items:center;padding:5px;gap:9px;background:var(--paper)}nav img{width:38px;height:55px;object-fit:cover;border-radius:4px}nav span{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}nav strong{font-size:13px;font-weight:500}nav small{display:block;font-size:12px;margin-bottom:2px}nav [aria-current=true]{background:#312921;border:1px solid var(--orange)}nav [aria-current=true] strong{color:var(--orange)}.ok{color:var(--jade)}.fix{color:#ff9a86}.layout{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(394px,1fr);gap:clamp(20px,3vw,53px);align-items:start}.pair{display:grid;grid-template-columns:1fr 1fr;gap:14px}.photo{width:100%;aspect-ratio:9/16;display:block;padding:0;border:none;overflow:hidden;cursor:zoom-in}.photo img{width:100%;height:100%;display:block;object-fit:contain}.photo:hover{outline:1px solid var(--orange)}figcaption{margin-bottom:8px;color:var(--soft);font-size:14px}.left{max-width:min(100%,82vh);margin:auto;align-self:start;width:100%}.links{padding:12px 0;font-size:13px;color:var(--soft)}.links em{font-style:normal;color:var(--orange)}.rail{height:3px;display:flex;gap:3px;margin-top:15px}.rail i{background:var(--edge)}.rail .current{background:var(--orange)}.side{padding-top:1px}.side .row .mono{color:var(--soft)}h2{font-size:27px;margin:5px 0 8px;letter-spacing:1px}#action{color:#e1e6e3;line-height:1.8}#lines{margin:15px 0 12px;padding:10px 14px;background:#1a2124;border-left:2px solid #607775;border-radius:0 7px 7px 0}#lines p{margin:3px 0;display:flex;gap:12px}#lines time{color:#96b8b1;font-size:13px;flex-shrink:0;margin-top:3px}.spec{display:grid;grid-template-columns:52px 1fr;font-size:14px;gap:10px 5px;line-height:1.75}.spec span:nth-child(odd){color:var(--soft)}details{border-top:1px solid var(--edge);padding:11px 0;margin-top:13px;font-size:14px}summary{cursor:pointer;color:#bfd2d2}details p{margin:10px 0;white-space:pre-line}textarea{width:100%;resize:vertical;background:#111719;font-size:14px;min-height:65px;padding:9px 12px;display:block;margin:0 0 12px}textarea::placeholder{color:#97a7aa}#accept[aria-pressed=true]{background:var(--jade);color:#0d2926}#change[aria-pressed=true]{color:#262018;background:#ff9a86}#reset{border:0;background:none;color:var(--soft);font-size:13px}#counter{color:var(--orange);font-family:Consolas,monospace}footer{border-top:1px solid var(--edge);padding:12px 0;margin-top:18px}dialog{max-width:94vw;max-height:97vh;padding:20px;border:1px solid var(--edge);background:var(--paper);border-radius:12px;color:var(--ink)}dialog::backdrop{background:#050a0bd9}dialog button{padding:5px 11px}#zoom img{display:block;max-height:78vh;max-width:78vw;margin:10px auto 0}#submit{width:min(550px,93vw)}#submit h2{font-size:22px}#submit p{margin:10px 0}#response{min-height:180px;font-size:14px}#snack{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:2;background:#d4f3e6;color:#15342f;padding:10px 20px;border-radius:8px;box-shadow:0 4px 10px #1117}#preview{padding:12px}#screen{position:relative;width:min(40vh,78vw);aspect-ratio:9/16;margin:8px auto 6px}#screen img{width:100%;height:100%;display:block}#sub{position:absolute;bottom:10%;width:100%;padding:2%;text-align:center;text-shadow:0 0 6px #000,0 2px 3px #000;font-size:clamp(13px,1.9vh,20px);font-weight:700}#glyph{position:absolute;transform:translate(-50%,-50%);font:bold min(5.2vh,10vw) Georgia;color:#fff4cd;text-shadow:0 2px 10px #834a16}#seek{width:100%;accent-color:var(--orange)}.micro{font-size:12px;color:var(--soft)}.strip{color:var(--orange)}
+@media(max-width:1000px){.layout{grid-template-columns:minmax(0,1fr) minmax(350px,1fr)}.title{gap:2px}.title p{max-width:100%}#save{padding:7px 10px}}
+@media(max-width:780px){main{width:92%}.layout{grid-template-columns:1fr;gap:12px}header{padding:12px 0;gap:8px}header small,#meta2{display:none}header .group{gap:6px}.row{gap:6px}nav{grid-template-columns:repeat(var(--n),131px)}nav strong{font-size:12px}nav img{height:42px;width:31px}.pair{gap:9px}.title{padding:9px 0 12px}h1{font-size:27px}.title p{font-size:13px}#status{font-size:12px}header strong{font-size:16px}button{padding:7px 10px;font-size:13px}.logo{width:26px;height:26px}.links{padding:9px 0 0;font-size:12px}.left{max-width:500px}h2{font-size:23px}.code{font-size:12px}.title .group{gap:10px}#next{margin-left:auto}#reset{padding:4px}#submit{padding:15px}}
+#arc{color:#ffcc96;margin:9px 0}#acting{padding:6px 0;margin:3px 0}#acting summary{color:var(--orange)}
+#cues>section{border:1px solid var(--edge);padding:10px 14px;margin-top:10px;border-radius:8px}
+#cues p,#staging p{margin:6px 0}#cues strong{color:var(--jade)}#staging{margin-top:10px;color:#c2cece}
+#prompt{white-space:pre-wrap;overflow-wrap:anywhere}#lines small{display:block;line-height:1.6;margin-bottom:4px}#lines p{flex-wrap:wrap;gap:4px 11px}
+#bound section{padding:10px 0;border-bottom:1px solid #353941}#bound p{margin:4px 0}#bound small,#cues small{color:#8dd7c6}
+#generationInfo{font-size:13px;color:#b7d9ce}#generationInfo span{display:inline-grid;gap:4px;margin:3px;font-size:11px}#generationInfo img{width:82px;height:95px;object-fit:contain;background:#121416;border-radius:6px}
+</style></head>
+<body><main>
+<header><div class="group"><span class="logo">▶</span><strong>镜前</strong><span class="muted">分镜审核</span><small id="version" class="mono"></small></div>
+<div class="group"><span id="status"></span><button id="play">▷ 节奏预览</button><button class="primary" id="save">提交意见</button></div></header>
+<div class="row title"><div class="group"><h1 id="title"></h1><span class="muted" id="meta"></span></div><p id="idea"></p></div>
+<nav aria-label="全部镜头" id="chapters"></nav>
+<div class="layout">
+<div class="left"><div class="pair">
+<figure><figcaption>计划首帧<span class="code" id="kin"></span></figcaption><button class="photo" id="bigA"><img id="a" alt="查看计划首帧"></button></figure>
+<figure><figcaption>目标尾帧<span class="code" id="kout"></span></figcaption><button class="photo" id="bigB"><img id="b" alt="查看目标尾帧"></button></figure>
+</div><div class="rail" id="rail"></div>
+<div class="links" id="bridge"></div></div>
+<section class="side">
+<div class="row"><span class="code" id="tc"></span><div class="group"><button id="prev" aria-label="上一镜">←</button><span id="counter"></span><button id="forward" aria-label="下一镜">→</button></div></div>
+<h2 id="shot"></h2>
+<p id="action"></p><p id="arc"></p>
+<details id="acting"><summary id="cueHeading"></summary><div id="cues"></div><div id="staging"></div></details>
+<div id="generationInfo"></div>
+<details id="bindingPanel" hidden><summary id="bindingHeading"></summary><div id="bound"></div></details>
+<div id="lines"></div>
+<div class="spec"><span>声音</span><span id="sound"></span><span>接点</span><span id="check"></span></div>
+<details id="fold"><summary>查看视频生成提示词</summary><p id="prompt"></p><button id="copyPrompt">复制提示词</button></details>
+<textarea maxlength="2000" rows="2" id="note" aria-label="修改意见" placeholder="给这一镜留意见，例如「妈妈低头前多停半秒」"></textarea>
+<div class="row"><div class="group"><button id="accept">✓ 通过本镜</button><button id="change">需要修改</button><button id="reset">暂缓</button></div><button id="next">下一镜 →</button></div></section></div>
+<footer><span id="saveHint"></span><span>审核只确认分镜，不会上传素材或发起付费任务。</span></footer>
+</main>
+<dialog id="zoom"><div class="row"><span id="zname" class="code"></span><button onclick="this.closest('dialog').close()">关闭</button></div><img id="zimage" alt="关键帧原图"></dialog>
+<dialog id="submit"><h2>审核意见</h2><p class="muted" id="howto"></p><textarea readonly id="response"></textarea><div class="group"><button id="commit" class="primary">复制给 Codex</button><button id="export">导出审核文件</button><button onclick="this.closest('dialog').close()">返回</button></div></dialog>
+<dialog id="preview"><div class="row"><small>静帧预演 · 无声</small><button onclick="this.closest('dialog').close()">关闭</button></div><div id="screen"><img id="still" alt="预演关键帧"><div id="glyph"></div><div id="sub"></div></div><input type="range" id="seek" min="0" step=".04" aria-label="时间轴"><div class="row"><button id="pp">暂停</button><span class="code" id="pos"></span></div></dialog>
+<div hidden id="snack" role="status"></div>
+<script id="model" type="application/json">__BOARD__</script>
+<script>
+const {board:B,saved,nonce}=JSON.parse(document.querySelector('#model').textContent);
+const $=id=>document.getElementById(id),set=(id,v)=>$(id).textContent=v,pad=n=>String(n).padStart(2,'0'),tc=t=>pad(Math.floor(t/60))+':'+pad(Math.floor(t%60)),N=B.shots.length,labels={change:'修改',pending:'待审',approve:'通过'};
+let at=0,dec=saved.decisions,storageKey='jingqian-v1-'+B.version,toastTimer;
+try{let last=JSON.parse(localStorage.getItem(storageKey));if(last&&last.base===saved.time&&last.items?.length===N)dec=last.items}catch{}
+function toast(s){set('snack',s);$('snack').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('snack').hidden=true,2600)}
+function persist(){try{localStorage.setItem(storageKey,JSON.stringify({base:saved.time,items:dec}))}catch{toast('此浏览器无法暂存，请复制或导出审核意见')}}
+const form=()=>({version:B.version,project:B.project,decisions:dec})
+set('title',B.title);document.title=B.title+' · 镜前分镜台';set('meta',N+' 镜  /  '+B.seconds+' 秒  /  9∶16');set('idea',B.idea);set('version',B.version.slice(0,8));set('saveHint',nonce?'本机审核模式 · 提交后写入项目':'离线审阅 · 选择暂存在浏览器，点「提交意见」复制给 Codex。');
+$('chapters').style.setProperty('--n',N);
+for(const [i,s] of B.shots.entries()){
+ const bt=document.createElement('button'),img=new Image(),cap=document.createElement('span'),name=document.createElement('strong'),line=document.createElement('small');
+ img.src=B.frames[i].file;img.alt='';name.textContent=s.name;cap.append(line,name);bt.append(img,cap);bt.onclick=()=>show(i);$('chapters').append(bt);
+ const seg=document.createElement('i');seg.style.flex=s.seconds;$('rail').append(seg)
+}
+function renderDec(){
+ set('status',dec.filter(x=>x.decision==='approve').length+'/'+N+' 通过');
+ dec.forEach((x,i)=>{let bt=$('chapters').children[i],t=bt.querySelector('small');bt.setAttribute('aria-current',at===i);t.textContent=pad(i+1)+' · '+labels[x.decision];t.className=x.decision==='approve'?'ok':x.decision==='change'?'fix':'';$('rail').children[i].className=i===at?'current':''});
+ $('accept').setAttribute('aria-pressed',dec[at].decision==='approve');$('change').setAttribute('aria-pressed',dec[at].decision==='change')
+}
+const getAsset=k=>(B.assets||[]).find(a=>a.key===k);
+function showBindings(s){
+ const inputs=$('generationInfo');inputs.replaceChildren();
+ if(s.inputPlan){
+  const plan=s.inputPlan,title=document.createElement('p');
+  title.textContent=plan.label+' · '+plan.count+' 张图片　自动建议依据　'+plan.reason;
+  inputs.append(title);
+  for(const item of plan.candidates.filter(x=>x.selected)){
+   const card=document.createElement('span'),pic=new Image();
+   if(item.file)pic.src=item.file;
+   pic.alt=item.name;card.append(pic,'图片'+item.number+' '+item.name);
+   inputs.append(card)
+  }
+  const note=document.createElement('p');
+  note.textContent=(plan.mode==='reference'?'图片1、2引导起止构图，实际画面可能有偏差。':'使用专用首尾帧。')+'后续镜头图片1取自前镜验收尾帧。'+plan.issues.join('、');
+  inputs.append(note)
+ }
+ const box=$('bound');box.replaceChildren();
+ $('bindingPanel').hidden=!s.bindings?.length;
+ if(!s.bindings?.length)return;
+ set('bindingHeading','角色、场景、道具与转场 · '+s.bindings.length+' 项');
+ for(const x of s.bindings){
+  const a=getAsset(x.key),st=a.profile.states.find(y=>y.id===x.state);
+  const section=document.createElement('section'),head=document.createElement('strong'),p=document.createElement('p'),info=document.createElement('small');
+  head.textContent=a.name+'　'+x.mode+' · '+st.name+'　'+x.start+'–'+x.end+'s';
+  p.textContent=x.place+'　'+x.action+(x.link?' · '+(x.mode==='手持'?'持握者':'关联')+' '+getAsset(x.link).name:'');
+  info.textContent=st.note;
+  section.append(head,p,info);box.append(section)
+ }
+}
+function showActing(s){
+ showBindings(s);
+ const d=s.direction;
+ $('cues').replaceChildren();$('staging').replaceChildren();
+ $('acting').hidden=!d;set('arc',d?.arc||'');
+ if(!d)return;
+ set('cueHeading','神态、动作与摄影 · '+d.beats.length+' 段（本镜时间）');
+ function add(node,name,text){const el=document.createElement(name);el.textContent=text;node.append(el)}
+ let start=0;
+ for(const c of d.beats){
+  const section=document.createElement('section');
+  add(section,'strong',start.toFixed(2)+'–'+c.end.toFixed(2)+' 秒　'+c.label);
+  if(c.subjects?.length)add(section,'small','主体　'+c.subjects.map(k=>getAsset(k)?.name||k).join('、'));
+  add(section,'p','神态　'+c.expression);
+  add(section,'p','动作　'+c.action);
+  add(section,'p','摄影　'+c.camera);$('cues').append(section);start=c.end
+ }
+ for(const [k,v] of [['潜台词',d.subtext],['机位',[s.scale,s.lens,s.movement].filter(Boolean).join(' · ')+'　'+s.motion],
+  ['构图',d.blocking],['光线',d.light],['起幅',s.entry],['落幅',s.exit],['接戏',d.continuity]])add($('staging'),'p',k+'　'+v)
+}
+function show(i){
+ if(i<0||i>=N)return;
+ at=i;const s=B.shots[i];renderDec();
+ const tab=$('chapters').children[i];$('chapters').scrollLeft=tab.offsetLeft-$('chapters').offsetLeft-15;
+ $('a').src=B.frames[i].file;$('b').src=B.frames[i+1].file;set('kin','K'+pad(i));set('kout','K'+pad(i+1));
+ set('tc',s.id+'　'+tc(s.start)+' – '+tc(s.start+s.seconds)+'　'+s.seconds+'s');set('counter',pad(i+1)+' / '+pad(N));set('shot',s.name);
+ for(let key of ['action','sound','check','prompt'])set(key,s[key]);
+ $('lines').replaceChildren();
+ showActing(s);
+ for(const [j,[start,end,line]] of (s.lines||[]).entries()){
+  const p=document.createElement('p'),t=document.createElement('time'),v=s.direction?.voices[j];
+  t.textContent=start.toFixed(2)+'–'+end.toFixed(2)+'s'+(v?'　'+v.speaker+' · '+v.kind:'');
+  p.append(t,line);$('lines').append(p);
+  if(v){const sub=document.createElement('small');sub.textContent=v.read;$('lines').append(sub)}
+ }
+ if(!s.lines?.length)set('lines','留白 · 只听环境声');
+ set('bridge',(i?'实拍阶段首帧取自上一段验收通过的实际尾帧。':'由 K00 开场。')+(i+1<N?'本段实际尾帧将传给 '+B.shots[i+1].id+'。':'到此收尾，保留最后一帧。'));
+ $('note').value=dec[i].note;$('fold').open=false;$('prev').disabled=!i;$('forward').disabled=i===N-1;set('next',i===N-1?'汇总意见':'下一镜 →')
+}
+$('note').oninput=()=>{dec[at].note=$('note').value;if(dec[at].decision==='approve'){dec[at].decision='pending';renderDec()}persist()};
+function choose(state){dec[at].decision=state;persist();renderDec();if(state==='change')$('note').focus()}
+$('accept').onclick=()=>choose('approve');$('change').onclick=()=>choose('change');$('reset').onclick=()=>choose('pending');
+$('prev').onclick=()=>show(at-1);$('forward').onclick=()=>show(at+1);$('next').onclick=()=>at===N-1?summary():show(at+1);
+document.onkeydown=e=>{if(e.target.tagName==='TEXTAREA'||document.querySelector('dialog[open]'))return;if(e.key==='ArrowRight')show(at+1);if(e.key==='ArrowLeft')show(at-1)};
+for(const [id,n] of [['bigA',0],['bigB',1]])$(id).onclick=()=>{$('zimage').src=B.frames[at+n].file;set('zname','K'+pad(at+n));$('zoom').showModal()};
+async function copy(text){try{await navigator.clipboard.writeText(text);return true}catch{window.prompt('请复制内容',text);return false}}
+$('copyPrompt').onclick=async()=>{if(await copy(B.shots[at].prompt))toast('提示词已复制')};
+function summary(){
+ let missing=dec.findIndex(d=>d.decision==='change'&&!d.note.trim());if(missing!==-1){show(missing);$('note').focus();toast('请告诉我这一镜需要改哪里');return}
+ $('response').value='《'+B.title+'》分镜 '+B.version.slice(0,12)+'\n'+dec.map(d=>d.id+' '+labels[d.decision]+(d.note.trim()?'　'+d.note.trim():'')).join('\n')+'\n仅确认分镜，暂不授权付费生成。';
+ set('howto',nonce?'写入本机项目后，告诉 Codex「读取审核结果」。':'点「复制给 Codex」，把意见粘贴到当前对话。也可以导出审核文件交给 Codex。');
+ set('commit',nonce?'写入本机项目':'复制给 Codex');$('submit').showModal()
+}
+$('save').onclick=summary;
+$('export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(form(),null,2)],{type:'application/json'}));a.download=B.project+'-'+B.version.slice(0,12)+'-review.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)};
+$('commit').onclick=async()=>{if(!nonce){if(await copy($('response').value)){$('submit').close();toast('已复制，请粘贴到对话里')}return}
+ try{let r=await fetch('/review',{method:'POST',headers:{'Content-Type':'application/json','X-Review':nonce},body:JSON.stringify(form())});if(!r.ok)throw new Error(await r.text());$('submit').close();toast('审核已写入项目，可通知 Codex 继续')}catch(e){set('howto','保存失败，请刷新或导出文件。'+e.message)}};
+let time=0,running=false,base=0,raf=0;
+$('seek').max=B.seconds;
+function paint(){
+ let i=B.shots.findLastIndex(s=>time>=s.start);let s=B.shots[Math.max(i,0)],t=time-s.start;
+ let k=i+(t>=(s.switch??s.seconds*.68)?1:0);
+ if($('still').getAttribute('src')!==B.frames[k].file)$('still').src=B.frames[k].file;
+ let sub=(s.lines||[]).find(l=>t>=l[0]&&t<l[1]),mark=(s.marks||[]).find(l=>t>=l[0]&&t<l[1]);set('sub',sub?.[2]||'');set('glyph',mark?.[2]||'');
+ if(mark){$('glyph').style.left=mark[3]/7.2+'%';$('glyph').style.top=mark[4]/12.8+'%'}
+ $('seek').value=time;set('pos',s.id+'　'+tc(time)+' / '+tc(B.seconds))
+}
+function tick(){if(!running)return;time=Math.min(B.seconds,(performance.now()-base)/1000);paint();if(time>=B.seconds)pause();else raf=requestAnimationFrame(tick)}
+function pause(){cancelAnimationFrame(raf);running=false;set('pp',time>=B.seconds?'重播':'继续')}
+function go(){if(time>=B.seconds)time=0;running=true;set('pp','暂停');base=performance.now()-time*1000;tick()}
+$('pp').onclick=()=>running?pause():go();$('preview').onclose=pause;$('seek').oninput=()=>{time=+$('seek').value;base=performance.now()-time*1000;paint()};$('play').onclick=()=>{time=0;$('preview').showModal();go()};show(0)
+</script></body></html>

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer">
+<title>镜前 · 每日视频选题</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f6ef;color:#172c2c;font:15px/1.75 "Microsoft YaHei",sans-serif;--accent:#a44120;--line:#dcded5}main{width:min(1150px,92vw);margin:auto}header,.row,nav,.tools,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{padding:22px 0;border-bottom:1px solid #b8c2ba}.brand{font-size:21px;letter-spacing:1px;display:flex;align-items:center;gap:10px;font-weight:bold}.mark{width:32px;height:32px;display:grid;place-items:center;background:#e05928;color:white;border-radius:50%;font-size:14px;padding-left:2px}small,.meta,footer{font-size:13px;color:#546965}button,select,input{border:1px solid #cfd5cb;border-radius:7px;padding:9px 14px;font:inherit;font-size:14px;background:#fffef9;color:inherit;cursor:pointer}input{cursor:text;width:190px}button:hover,button[aria-pressed=true]{background:#183d39;color:white;border-color:#183d39}h1{font:700 clamp(28px,4vw,45px)/1.25 'Microsoft YaHei',sans-serif;letter-spacing:-1px;margin:0 0 10px}.mast{padding:32px 0 24px;align-items:flex-end}.num{font:bold 18px Consolas;color:var(--accent)}.ticker{font:600 12px Consolas;letter-spacing:2px;color:#996443;margin-bottom:9px}.tools{gap:7px}nav{margin:5px 0 20px}.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}article{background:#fffef9;padding:24px;border:1px solid var(--line);border-radius:13px;display:flex;flex-direction:column;overflow-wrap:anywhere}article:first-child.feature{background:#113c38;color:#fffef3;--line:#44726b;--accent:#ffb583;grid-column:1/-1;padding:30px;display:grid;grid-template-columns:1.05fr 1fr;gap:6px 34px}.feature .row,.feature .end{grid-column:1/-1}.feature .meta,.feature small,.feature summary,.feature a{color:#c2dfd5}.feature button{background:#254e49;border-color:#598179;color:white}.feature button:hover,.feature button[aria-pressed=true]{background:#ffe0bd;color:#163b38}.feature .lead{align-self:center}.feature h2{font-size:clamp(24px,2.5vw,32px)}.feature blockquote{color:#ffdbba}.row strong{color:var(--accent);font-size:14px}.badge{font-size:13px;display:inline-block;padding-left:12px;border-left:1px solid var(--line);margin-left:12px}h2{font-size:22px;line-height:1.45;margin:15px 0 10px}blockquote{color:#9c401f;font-size:17px;font-weight:600;margin:12px 0 16px}p{margin:8px 0 14px}.detail{margin-bottom:8px}b{color:var(--accent);font-size:13px;margin-right:10px}.end{margin-top:auto;border-top:1px solid var(--line);padding-top:14px}details{margin:0 0 10px}summary{cursor:pointer;color:#49655f;font-size:13px}a{color:#08675b;text-underline-offset:3px;font-size:13px}article button{font-size:13px;padding:6px 12px}footer{padding:28px 0}#sources{padding:16px 0}#sources p{font-size:13px;color:#4f655e}#empty{text-align:center;padding:30px}#toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#182d29;color:white;padding:8px 18px;border-radius:7px}#status{font-size:13px;color:var(--accent)}.label{display:flex;align-items:center;gap:8px}#filters{display:flex;gap:6px;flex-wrap:wrap}#filters button{padding:7px 12px}a:hover{text-decoration-thickness:2px}
+@media(max-width:800px){.cards{grid-template-columns:1fr}article:first-child.feature,article{display:flex;padding:18px}.mast{padding:22px 0 14px}nav{gap:10px}.feature .lead{align-self:stretch}.tools{width:100%}input{flex:1;min-width:110px}.brand small{display:none}header{padding:14px 0}select{max-width:44vw}h2{font-size:20px}}
+@media print{nav,header,button,#sources,footer{display:none}article:first-child.feature,article{background:white;color:black;display:block;break-inside:avoid}.cards{display:block}.feature blockquote,.feature .meta,.feature summary,.feature small,.feature a{color:#333}}
+</style></head>
+<body><main>
+<header><div class="brand"><span class="mark">▶</span>镜前 <small>视频选题中心</small></div><label class="label"><small>往期</small><select id="edition" aria-label="查看往期"></select></label></header>
+<div class="row mast"><div><div class="ticker" id="date"></div><h1>今天拍什么？</h1><div class="meta" id="summary"></div></div><div id="status"></div></div>
+<nav><div id="filters"></div><div class="tools"><input type="search" id="search" placeholder="搜索题目、拍法或来源" aria-label="搜索"><button id="stars" aria-pressed="false">☆ 已收藏</button></div></nav>
+<section class="cards" id="list"></section><p id="empty" hidden>没有匹配的选题，试试更换筛选条件。</p>
+<details id="sources"><summary>本期采集记录与选题方法</summary><p id="quality"></p><p>TrendRadar 获取热榜，Gary 提供视频题材样本，TopicEye 按规则估算六个维度并调整时效和多样性。Codex 综合账号方向、证据强度与制作难度选出十题。名次为采集时的榜单快照，播放量为报告样本，均不代表预期涨粉。开场白和拍法均为创作提案。</p></details>
+<footer><span>镜前　/　仅本地保存 · 收藏保存在当前浏览器</span><button onclick="window.print()">打印本期视图</button></footer></main>
+<div id="toast" role="status" hidden></div>
+<script id="data" type="application/json">__ISSUES__</script>
+<script>
+const $=id=>document.getElementById(id),issues=JSON.parse($('data').textContent),esc=s=>String(s).replace(/[&<>"']/g,v=>'&#'+v.charCodeAt(0)+';')
+let filter='全部',savedOnly=false,stars=new Set(),timer;
+try{stars=new Set(JSON.parse(localStorage.getItem('jingqian-stars')||'[]'))}catch{}
+function toast(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('toast').hidden=true,2200)}
+issues.forEach((i,n)=>$('edition').add(new Option(i.day+(n?'':' · 最新'),n)))
+function render(){
+ const issue=issues[+$('edition').value],q=$('search').value.trim().toLowerCase(),status=Object.entries(issue.status);
+ const rows=(savedOnly?issues:[issue]).flatMap(x=>x.cards.map((c,i)=>({...c,no:i+1,key:x.day+'_'+c.title,day:x.day})));
+ $('date').textContent=issue.day.replaceAll('-','  /  ')+'     '+issue.generated+'  CST';
+ $('summary').textContent=status.filter(x=>x[1]).length+' 个来源　/　'+issue.count+' 条候选　/　精选 10 题';
+ $('quality').textContent=status.map(([k,s])=>k+' '+(s?s.time+' · '+s.count+' 条'+(s.cache?'（缓存）':''):'本期不可用')).join('　｜　');
+ $('stars').setAttribute('aria-pressed',savedOnly);$('stars').textContent=savedOnly?'★ 返回本期':'☆ 已收藏';
+ $('filters').replaceChildren();
+ for(const tag of new Set(['全部',...rows.map(x=>x.tag)])){
+ let b=document.createElement('button');b.textContent=tag;b.setAttribute('aria-pressed',filter===tag);b.onclick=()=>{filter=tag;render()};$('filters').append(b)}
+ let list=$('list');list.replaceChildren();
+ for(const c of rows){
+ if((savedOnly&&!stars.has(c.key))||(filter!=='全部'&&c.tag!==filter)||(q&&!JSON.stringify(c).toLowerCase().includes(q)))continue;
+ let el=document.createElement('article'),feature=!list.children.length&&!savedOnly&&!q&&filter==='全部';
+ if(feature)el.className='feature';
+ let signal=c.links.map(l=>l.source==='Gary'?'Gary · '+l.text.split(' · ').slice(1,4).join(' · '):l.text).join(' / ');
+ el.innerHTML='<div class="row"><strong><span class="num">'+String(c.no).padStart(2,'0')+'</span><span class="badge">'+esc(c.tag)+(feature?'　·　首选':'')+'</span></strong><span class="meta">'+(savedOnly?c.day+' · ':'')+c.seconds+' 秒　/　'+esc(c.window)+'</span></div>'+
+ '<div class="lead"><h2>'+esc(c.title)+'</h2><blockquote>“'+esc(c.hook)+'”</blockquote></div>'+
+ '<div class="detail"><p><b>看点</b>'+esc(c.why)+'</p><p><b>拍法</b>'+esc(c.how)+'</p></div>'+
+ '<div class="end"><details><summary>'+esc(signal)+'</summary>'+c.links.map(l=>'<p><a target="_blank" rel="noopener noreferrer" href="'+esc(l.url)+'">'+esc(l.signal)+' ↗</a><br><small>'+esc(l.text)+'</small></p>').join('')+'</details><div class="row"><button class="star"></button><button class="copy">复制拍摄提纲</button></div></div>';
+ let star=el.querySelector('.star');
+ const make=document.createElement('button');
+ make.className='make';make.textContent='分镜台立项 ↗';make.title='需先双击 分镜台 里的 镜前工作台.cmd';
+ make.style.cssText='color:white;background:#224a42;border-color:#224a42';
+ make.onclick=()=>{window.open('http://127.0.0.1:18736/?'+new URLSearchParams({day:c.day,pick:c.no}),'_blank','noopener,noreferrer');toast('若未打开，请先双击「分镜台 / 镜前工作台.cmd」')};
+ star.parentElement.append(make);
+ function refresh(){star.textContent=stars.has(c.key)?'★ 已收藏':'☆ 收藏';star.setAttribute('aria-pressed',stars.has(c.key))}
+ refresh();star.onclick=()=>{if(stars.has(c.key))stars.delete(c.key);else stars.add(c.key);try{localStorage.setItem('jingqian-stars',JSON.stringify([...stars]))}catch{toast('浏览器仅允许本次收藏')}if(savedOnly)render();else refresh()};
+ el.querySelector('.copy').onclick=async()=>{let txt=[c.title,c.tag+' · '+c.seconds+' 秒 · '+c.window,c.hook,c.why,c.how,...c.links.map(l=>l.text+' '+l.url)].join('\n');try{await navigator.clipboard.writeText(txt);toast('已复制拍摄提纲')}catch{window.prompt('请复制以下内容',txt)}};
+ list.append(el)
+ }
+ $('empty').hidden=!!list.children.length;
+ $('status').textContent=savedOnly?'跨期收藏 · '+list.children.length+' 题':(filter==='全部'&&!q?'':'找到 '+list.children.length+' 题');
+}
+$('search').oninput=render;$('stars').onclick=()=>{savedOnly=!savedOnly;filter='全部';$('search').value='';render()};$('edition').onchange=()=>{savedOnly=false;filter='全部';$('search').value='';render()};render()
+</script></body></html>

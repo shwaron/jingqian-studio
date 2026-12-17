@@ -1,0 +1,155 @@
+{
+  "title": "第一班车",
+  "idea": "看见远处的车灯，站长举起了信号旗。",
+  "look": "水彩动画，竖屏 9:16，晨雾，冷蓝色阴影。",
+  "assets": [
+    {
+      "key": "keeper",
+      "kind": "角色",
+      "name": "站长",
+      "note": "灰发，深蓝制服。",
+      "profile": {
+        "identity": "成年值班站长",
+        "appearance": "方脸，鬓角灰白",
+        "design": "深蓝制服和铜扣",
+        "behavior": "动作沉着",
+        "sound": "低声",
+        "limits": "不戴帽子",
+        "aliases": [],
+        "states": [
+          {
+            "id": "day",
+            "name": "清晨",
+            "note": "灰发，深蓝制服。"
+          }
+        ]
+      }
+    },
+    {
+      "key": "platform",
+      "kind": "场景",
+      "name": "站台",
+      "note": "左侧小屋，右侧铁轨。",
+      "profile": {
+        "identity": "山间车站",
+        "appearance": "轨道向画面深处延伸",
+        "design": "阳光从右侧照入",
+        "behavior": "屋檐在左侧",
+        "sound": "远处汽笛",
+        "limits": "轨道在右",
+        "aliases": [],
+        "states": [
+          {
+            "id": "day",
+            "name": "清晨",
+            "note": "左侧小屋，右侧铁轨。"
+          }
+        ]
+      }
+    },
+    {
+      "key": "flag",
+      "kind": "道具",
+      "name": "信号旗",
+      "note": "红色小方旗。",
+      "profile": {
+        "identity": "站长使用",
+        "appearance": "短木柄",
+        "design": "红棉布",
+        "behavior": "随风摆动",
+        "sound": "布料声",
+        "limits": "始终右手持旗",
+        "aliases": [],
+        "states": [
+          {
+            "id": "day",
+            "name": "清晨",
+            "note": "红色小方旗。"
+          }
+        ]
+      }
+    }
+  ],
+  "shots": [
+    {
+      "name": "雾里的灯",
+      "seconds": 5,
+      "scene": "清晨",
+      "scale": "中景",
+      "lens": "50 mm",
+      "movement": "固定",
+      "intent": "久候后的安心",
+      "cut": "切至来车",
+      "beat": "先看见，后举旗",
+      "action": "站长举旗",
+      "entry": "站长站在站台左侧，旗子垂在身旁。",
+      "motion": "右手抬高",
+      "exit": "旗面在肩膀上方展开。",
+      "sound": "渐近的汽笛",
+      "check": "注意右手和旗杆的接触。",
+      "direction": {
+        "arc": "等待到释然",
+        "subtext": "车准点到了",
+        "blocking": "站长在左，面朝右前方",
+        "light": "晨光从画右照入",
+        "continuity": "旗杆始终在右手",
+        "beats": [
+          {
+            "end": 2,
+            "label": "听见",
+            "expression": "双眼微眯",
+            "action": "下巴稍抬",
+            "camera": "焦点在眼睛",
+            "subjects": [
+              "keeper"
+            ]
+          },
+          {
+            "end": 5,
+            "label": "举旗",
+            "expression": "眉头舒展",
+            "action": "右手举旗到肩膀上方，布面展开",
+            "camera": "固定机位，保留旗顶空间",
+            "subjects": [
+              "keeper",
+              "flag"
+            ]
+          }
+        ]
+      },
+      "bindings": [
+        {
+          "key": "keeper",
+          "mode": "出镜",
+          "state": "day",
+          "place": "画左",
+          "action": "抬头举旗",
+          "link": "",
+          "start": 0,
+          "end": 5
+        },
+        {
+          "key": "platform",
+          "mode": "主场景",
+          "state": "day",
+          "place": "背景",
+          "action": "晨雾缓慢散去",
+          "link": "",
+          "start": 0,
+          "end": 5
+        },
+        {
+          "key": "flag",
+          "mode": "手持",
+          "state": "day",
+          "place": "右手",
+          "action": "由低向高抬起",
+          "link": "keeper",
+          "start": 0,
+          "end": 5
+        }
+      ],
+      "dialogue": []
+    }
+  ]
+}
