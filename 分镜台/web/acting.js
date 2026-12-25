@@ -55,10 +55,10 @@ function promptView(s,i){
  const d=s.direction;
  const timing=B.settings.model.startsWith('doubao-seedance-2-5-')?'整秒时间段':'动作先后顺序';
  return `<div class="lines">
- <div class="spread"><h4>视频提示词 <small>${s.prompt.length} 字符</small></h4>${btn('copy:prompt','复制全文','copy','text')}</div>
- <small>${esc(model().name)} · ${s.seconds} 秒 · ${s.inputPlan?.label||'首尾帧'} · 无声</small>
- <pre class="videoPrompt">${esc(s.prompt)}</pre></div>
- <div class="hint">${d?'按'+timing+'描述动作。只把需要对口型的台词放入生成词，旁白、对白录音和数字由后期添加。':'旧版分镜使用原始提示词。'}${i?'图片 1 使用上一镜已验收片的实际尾帧。':'从 K00 起拍。'}</div>`
+ <div class="spread"><h4>视频提示词 <small>${D.inputs[i].prompt.length} 字符</small></h4>${btn('copy:prompt','复制全文','copy','text')}</div>
+ <small>${esc(model().name)} · ${s.seconds} 秒 · ${D.inputs[i].label} · ${soundLabel()}</small>
+ <pre class="videoPrompt">${esc(D.inputs[i].prompt)}</pre></div>
+ <div class="hint">${B.settings.generate_audio?(usingKling()?'可灵':'Seedance')+' 同步生成角色原声和环境音。试听时逐句核对台词、声线和口型。':d?'按'+timing+'描述动作。只把需要对口型的台词放入生成词，旁白、对白录音和数字由后期添加。':'旧版分镜使用原始提示词。'}${i?'图片 1 使用上一镜实际尾帧，批量生成时先接力再人工验收。':'从 K00 起拍。'}</div>`
 }
 function staging(s){
  const d=s.direction;
@@ -74,7 +74,7 @@ function sheet(i){
  <div class="stack"><div class="lines"><small>${esc(s.scene)}　·　全片 ${tc(s.start)} – ${tc(s.start+s.seconds)}</small><h3>${esc(d?.arc||s.action)}</h3></div>
  ${d?'<div class="lines"><div class="spread"><h4>神态、动作与摄影</h4><small>本镜相对时间</small></div>'+cueList(s)+'</div>':''}
  <div class="lines"><h4>台词与声音</h4>${lines(s)||'<small>本镜无对白</small>'}<p>${esc(s.sound)}</p>${s.beat?'<small>'+esc(s.beat)+'</small>':''}</div>
- <details class="sheetPrompt"><summary>查看实际视频提示词 · ${s.prompt.length} 字符</summary>${promptView(s,i)}</details></div></div>`,
+ <details class="sheetPrompt"><summary>查看实际视频提示词 · ${D.inputs[i].prompt.length} 字符</summary>${promptView(s,i)}</details></div></div>`,
  btn('sheet:'+(i-1),'上一镜','chevron-left','sm',!i)+btn('sheet:'+(i+1),'下一镜','chevron-right','sm',i===B.shots.length-1)+
  btn('shotEdit:'+i,'编辑镜头','pencil','out right')+btn('copy:prompt','复制提示词','copy','hot'),'wide sheetDialog')
 }
@@ -134,7 +134,7 @@ function saveDirection(s,scaled){
   if(s.bindings)c.subjects=Array.from(row.querySelectorAll('.pickActor input:checked'),el=>el.value);
   c.end=+c.end===original?scaled(+c.end):+c.end;return c
  });
- s.direction={...Object.fromEntries(actingFields.map(([k])=>[k,val('dir-'+k)])),beats,voices:$$('.voiceEdit').map(row=>{
+ s.direction={...s.direction,...Object.fromEntries(actingFields.map(([k])=>[k,val('dir-'+k)])),beats,voices:$$('.voiceEdit').map(row=>{
   const v=data(row);
   if(s.bindings){const a=asset(v.actor),label=row.querySelector('[data-key=actor]').dataset.name;if(!a)throw Error('请选择说话角色');v.speaker=[a.name,...a.profile.aliases].includes(label)?label:a.name}
   return v

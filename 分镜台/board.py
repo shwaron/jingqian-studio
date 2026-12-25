@@ -24,6 +24,12 @@ def require(ok, reason):
     if not ok:
         raise ValueError(reason)
 
+def check_shape(settings,w,h,name):
+    landscape=settings.get("ratio")=="16:9"
+    ratio=16/9 if landscape else 9/16
+    require(abs(w/h-ratio)<.012 and min(w,h)>=300 and max(w,h)<=4096,
+            f"{name} 应是"+("横屏 16:9" if landscape else "竖屏 9:16")+" PNG")
+
 _json_io=RLock()
 def read(file):
     for attempt in range(9):
@@ -104,9 +110,12 @@ def board(root,partial=False,data=None):
             "请补齐片名、故事与视觉设定")
     require(len(data["title"])<=120 and len(data["idea"])<=10000 and len(data["look"])<=1200,"片名、故事或风格设定太长")
     cfg={**SETTINGS,**data.get("settings",{})}
-    require(set(cfg)==set(SETTINGS) and cfg["ratio"]=="adaptive" and cfg["return_last_frame"] is True
-            and cfg["generate_audio"] is False and cfg["resolution"] in ("480p","720p","1080p"), "请核对模型参数")
-    require(cfg["model"]==KLING or re.fullmatch(r"(doubao-seedance-2-[05](-fast|-flash|-mini)?-\d{6}|ep-[\w-]+)",cfg["model"]),"请核对生成模型 ID")
+    require(set(cfg)==set(SETTINGS) and cfg["ratio"] in ("adaptive","9:16","16:9") and cfg["return_last_frame"] is True
+            and type(cfg["generate_audio"]) is bool and cfg["resolution"] in ("480p","720p","1080p"), "请核对模型参数")
+    require(cfg["model"] in (KLING,routing.KLING45) or re.fullmatch(r"(doubao-seedance-2-[05](-fast|-flash|-mini)?-\d{6}|ep-[\w-]+)",cfg["model"]),"请核对生成模型 ID")
+    require(cfg["model"]!=routing.KLING45 or (cfg["resolution"]=="480p" and cfg["generate_audio"]),"可灵 4.5 样片使用 480p 原声")
+    require(cfg["model"]!=KLING or not cfg["generate_audio"],"可灵手动模式请使用无声设置")
+    require(cfg["ratio"]!="16:9" or not cfg["model"].startswith("kling/"),"此可灵工作流仅适用于竖屏项目")
     require(cfg["model"]!=KLING or cfg["resolution"] in ("720p","1080p"),"可灵 3.0 请选择 720p 或 1080p")
     require(cfg["resolution"]!="1080p" or not any(x in cfg["model"] for x in ("mini","fast","flash")), "此模型不支持 1080p")
     require(data.get("title") and data.get("look") and (data.get("shots") or partial),"分镜缺少片名、画风或镜头")
@@ -114,14 +123,19 @@ def board(root,partial=False,data=None):
     frames=[]
     for i in range(len(data["shots"])+1 if data["shots"] else 0):
         file=root/"frames"/f"K{i:02}.png"
-        if not file.exists() and partial:
+        prior=data["shots"][i-1] if i else None
+        optional=(isinstance(prior,dict) and data.get("routing") and "bindings" in prior
+                  and isinstance(prior.get("generation",{}),dict) and
+                  (prior.get("generation",{}).get("mode")=="relay" or
+                   cfg["model"]==routing.KLING45 and prior.get("generation",{}).get("mode","auto")=="auto"))
+        if not file.exists() and (partial or optional):
             frames.append(dict(file="frames/"+file.name,sha=None))
             continue
         require(file.is_file() and file.stat().st_size<22_000_000, f"缺少有效的 {file.name} 或图片过大")
         with Image.open(file) as im:
             w,h=im.size
-            require(im.format=="PNG" and abs(w/h-9/16)<.012 and 300<=w<=4096 and h<=4096,
-                    f"{file.name} 应是竖屏 9:16 PNG")
+            require(im.format=="PNG",f"{file.name} 应是 PNG")
+            check_shape(cfg,w,h,file.name)
             im.verify()
         frames.append(dict(file="frames/"+file.name,sha=digest(file),width=w,height=h))
     start=0
@@ -160,20 +174,33 @@ def board(root,partial=False,data=None):
                     and 0<=mark[0]<mark[1]<=shot["seconds"] and str(mark[2]).isdigit()
                     and 0<=mark[3]<=720 and 0<=mark[4]<=1280,"数字图层参数错误")
         performance.validate(shot,f"S{i+1:02}")
+        if "multiShot" in (shot.get("direction") or {}):
+            require(type(shot["direction"]["multiShot"]) is bool and
+                    (not shot["direction"]["multiShot"] or not cfg["model"].startswith("kling/")),
+                    "multiShot 只在 Seedance 多镜段启用，取布尔值")
         binding.validate(shot,assets,f"S{i+1:02}")
         if shot.get("direction"):
-            prompt=performance.to_prompt(shot,data["look"],cfg["model"])
+            prompt=performance.to_prompt(shot,data["look"],cfg["model"],cfg["generate_audio"])
         else:
             # Keep older revisions byte-identical so existing approvals and take history remain addressable.
             cast="；".join(assets[k]["note"].rstrip("。") for k in shot.get("refs",[]) if assets[k].get("kind")=="角色")
             camera="，".join(shot.get(k,"") for k in ("scale","lens","movement") if shot.get(k))
             prompt=(data["look"]+"\n"+(camera+"。 " if camera else "")+(cast+"。 " if cast else "")+shot["entry"]+" "+shot["motion"]+" "+shot["exit"]
                     +"\n保持首尾图中人物与空间关系，按正常速度自然运动。画面中不添加数字、字幕、水印图案或操作界面。")
-        prompt=binding.render(shot,assets,prompt)
+        if cfg["generate_audio"]:
+            prompt+="\n"+performance.native_sound(shot,assets)
+        plain=prompt
+        prompt=binding.render(shot,assets,plain)
+        if cfg["generate_audio"] and len(prompt)>=1500:
+            prompt=binding.render(shot,assets,plain,compact=True)
         require(len(prompt)<1500 and "--" not in prompt,f"S{i+1:02} 生成词需小于 1500 字且不含双横线参数，当前 {len(prompt)} 字")
         extra={}
+        if isinstance(shot.get("generation"),dict) and shot["generation"].get("mode")=="relay":
+            require(data.get("routing") and "bindings" in shot,"尾帧接力需要启用工作流并设置绑定")
         if data.get("routing") and "bindings" in shot:
             plan,prompt=routing.compile_plan(root,shot,assets,cfg,prompt)
+            if cfg["generate_audio"] and len(prompt)>=1500:
+                plan,prompt=routing.compile_plan(root,shot,assets,cfg,binding.render(shot,assets,plain,compact=True))
             extra["inputPlan"]=plan
         plans.append(dict(**shot,id=f"S{i+1:02}",start=start,prompt=prompt,**extra))
         start+=shot["seconds"]
@@ -223,17 +250,20 @@ def clock(t):
 
 def page(root,b,nonce=""):
     text=(ROOT/"review.html").read_text(encoding="utf-8")
+    if b["settings"]["ratio"]=="16:9":
+        text=text.replace("aspect-ratio:9/16","aspect-ratio:16/9").replace("9∶16","16∶9")
     payload=dict(board=b,saved=review_for(root,b),nonce=nonce)
     return text.replace("__BOARD__",json.dumps(payload,ensure_ascii=False).replace("<",r"\u003c"))
 
 def build(root,b):
     put(root/"分镜审核.html",page(root,b))
     put(root/"versions"/(b["version"]+".json"),b)
-    md=[f'# 《{b["title"]}》分镜提案',b["idea"],f'{len(b["shots"])} 镜 · {b["seconds"]} 秒 · 9∶16 · {b["version"][:12]}',
+    ratio="16∶9" if b["settings"]["ratio"]=="16:9" else "9∶16"
+    md=[f'# 《{b["title"]}》分镜提案',b["idea"],f'{len(b["shots"])} 镜 · {b["seconds"]} 秒 · {ratio} · {b["version"][:12]}',
         '每段目标尾帧用于引导。下一镜实际输入取自上一段验收通过的视频，不用计划图替代。']
     for i,s in enumerate(b["shots"]):
         md.extend([f'## {s["id"]}　{clock(s["start"])}–{clock(s["start"]+s["seconds"])}　{s["name"]}',
-                   f'[计划首帧]({b["frames"][i]["file"]}) → [目标尾帧]({b["frames"][i+1]["file"]})',
+                   ("上镜实际尾帧" if i else "[起始画面](frames/K00.png)")+" → "+("文字落幅" if routing.relay(s) else f'[目标尾帧]({b["frames"][i+1]["file"]})'),
                    s["action"],*binding.shot_md(b,s),*performance.direction_md(s)])
         if not s.get("direction"):md.append('　'.join(line[2] for line in s.get("lines",[])))
         md.extend([s["sound"],"复核　"+s["check"],"### 实际视频提示词","\x60\x60\x60text\n"+s["prompt"]+"\n\x60\x60\x60"])

@@ -34,7 +34,7 @@
 <div id="lines"></div>
 <div class="spec"><span>声音</span><span id="sound"></span><span>接点</span><span id="check"></span></div>
 <details id="fold"><summary>查看视频生成提示词</summary><p id="prompt"></p><button id="copyPrompt">复制提示词</button></details>
-<textarea maxlength="2000" rows="2" id="note" aria-label="修改意见" placeholder="给这一镜留意见，例如「妈妈低头前多停半秒」"></textarea>
+<textarea maxlength="2000" rows="2" id="note" aria-label="修改意见" placeholder="给这一镜留意见，例如「站长举旗前多停半秒」"></textarea>
 <div class="row"><div class="group"><button id="accept">✓ 通过本镜</button><button id="change">需要修改</button><button id="reset">暂缓</button></div><button id="next">下一镜 →</button></div></section></div>
 <footer><span id="saveHint"></span><span>审核只确认分镜，不会上传素材或发起付费任务。</span></footer>
 </main>
@@ -51,7 +51,7 @@ try{let last=JSON.parse(localStorage.getItem(storageKey));if(last&&last.base===s
 function toast(s){set('snack',s);$('snack').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('snack').hidden=true,2600)}
 function persist(){try{localStorage.setItem(storageKey,JSON.stringify({base:saved.time,items:dec}))}catch{toast('此浏览器无法暂存，请复制或导出审核意见')}}
 const form=()=>({version:B.version,project:B.project,decisions:dec})
-set('title',B.title);document.title=B.title+' · 镜前分镜台';set('meta',N+' 镜  /  '+B.seconds+' 秒  /  9∶16');set('idea',B.idea);set('version',B.version.slice(0,8));set('saveHint',nonce?'本机审核模式 · 提交后写入项目':'离线审阅 · 选择暂存在浏览器，点「提交意见」复制给 Codex。');
+set('title',B.title);document.title=B.title+' · 镜前分镜台';set('meta',N+' 镜  /  '+B.seconds+' 秒  /  9∶16  /  '+(B.settings.generate_audio?'Seedance 原生音频':'无声'));set('idea',B.idea);set('version',B.version.slice(0,8));set('saveHint',nonce?'本机审核模式 · 提交后写入项目':'离线审阅 · 选择暂存在浏览器，点「提交意见」复制给 Codex。');
 $('chapters').style.setProperty('--n',N);
 for(const [i,s] of B.shots.entries()){
  const bt=document.createElement('button'),img=new Image(),cap=document.createElement('span'),name=document.createElement('strong'),line=document.createElement('small');

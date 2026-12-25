@@ -101,9 +101,14 @@ def visual_lines(s,assets):
         rel=("，由"+owner+"持握") if mode=="手持" else ""
         rows.append(f"{label}（{mode}）"+stable+v["note"].rstrip("。")+"，"+x["place"].rstrip("。")+"，"+x["action"].rstrip("。")+rel+"。")
     return rows
-def render(s,assets,plain):
+def render(s,assets,plain,compact=False):
     if "bindings" not in s:return plain
-    insert="\n【本镜设定】"+"\n".join(visual_lines(s,assets))+"\n"
+    rows=visual_lines(s,assets)
+    if compact:
+        rows=[a["name"]+"（"+x["mode"]+"）"+x["place"]+
+              ("，由"+assets[x["link"]]["name"]+"持握" if x["mode"]=="手持" else "")
+              for x,a,_ in assignments(s,assets) if x["mode"] not in HIDDEN]
+    insert="\n【本镜设定】"+"\n".join(rows)+"\n"
     head,sep,tail=plain.partition("\n【光影】")
     if not sep:return plain+insert.rstrip()
     return head+insert+"【光影】"+tail
@@ -131,8 +136,11 @@ def shot_md(b,s):
     return lines
 
 def book(b):
+    import routing
     txt=[f"# 《{b['title']}》设定与绑定手册",f"版本 {b['version'][:12]}　·　{len(b.get('assets',[]))} 项资产　·　{len(b['shots'])} 镜",b["look"],
-         "声线与造型是供选角和制片参考的设计。首尾帧模式使用两张镜头图。全能参考模式按逐镜生成方案发送起止参考图和选中的资产图，画外音、数字及配音留给后期。"]
+         "Seedance 按角色声线、逐句台词及声音设计生成原声。首尾帧只输入两张图，全能参考按清单输入原图。数字及字幕留给后期。" if b["settings"]["generate_audio"] else "声线与造型是供选角和制片参考的设计。首尾帧模式使用两张镜头图。全能参考模式按逐镜生成方案发送起止参考图和选中的资产图，画外音、数字及配音留给后期。"]
+    if b["settings"]["model"]==routing.KLING45:
+        txt[-1]="可灵手动交接。逐镜检查角色、场景、道具和原声。绑定图供美术对照，实际镜头图片以逐镜生成方案为准。"
     for a in b.get("assets",[]):
         p=a.get("profile")
         txt.extend([f"## {a['kind']}　{a['name']}　`{a['key']}`",a["note"]])

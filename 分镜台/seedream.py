@@ -23,7 +23,8 @@ DEFAULT=next(iter(MODELS))
 
 def frame_prompt(b,i):
     assets=workflow.entity_map(b)
-    lines=[b["look"],"仅画单幅竖屏 9:16 电影关键帧，人物均为原创虚构角色。不画分格、标注或字幕。"]
+    aspect="横屏 16:9" if b.get("settings",{}).get("ratio")=="16:9" else "竖屏 9:16"
+    lines=[b["look"],"仅画单幅"+aspect+" 电影关键帧，人物均为原创虚构角色。不画分格、标注或字幕。"]
     for j,side in ((i-1,"exit"),(i,"entry")):
         if not 0<=j<len(b["shots"]):continue
         s=b["shots"][j]
@@ -44,16 +45,17 @@ def frame_prompt(b,i):
 
 def targets(b):
     items={}
+    frame_size="2048x1152" if b.get("settings",{}).get("ratio")=="16:9" else "1152x2048"
     for a in b.get("assets",[]):
-        style=re.sub(r"竖屏\s*9[∶:：]16[。 ，、]*","",b["look"]) if a["kind"] in ("角色","道具") else b["look"]
+        style=re.sub(r"(?:竖屏\s*9[∶:：]16|横屏\s*16[∶:：]9)[。 ，、]*","",b["look"]) if a["kind"] in ("角色","道具") else b["look"]
         prompt=binding.draw_prompt(a,style)
         if a["kind"]=="角色":
             prompt="原创虚构角色，参照以下文字设定，避免复刻现实人物。\n"+prompt
         items[a["key"]]=dict(name=a["name"],kind=a["kind"],sha=a.get("sha"),prompt=prompt,
-                             size="1536x1536" if a["kind"] in ("角色","道具") else "1152x2048")
+                             size="1536x1536" if a["kind"] in ("角色","道具") else frame_size)
     for i,x in enumerate(b["frames"]):
         items[f"K{i:02}"]=dict(name="起始画面" if not i else f"S{i:02} 目标尾图",kind="关键帧",
-                               sha=x["sha"],prompt=frame_prompt(b,i),size="1152x2048")
+                               sha=x["sha"],prompt=frame_prompt(b,i),size=frame_size)
     return items
 
 def source(root,sha):
@@ -67,10 +69,21 @@ def source(root,sha):
     return dict(model=item["model"],name=MODELS[item["model"]][0],created=item["created"],
                 until=until.isoformat(),inWindow=created<=datetime.now(timezone.utc)<until)
 
-def catalog(root,b,inputs):
+def catalog(root,b,inputs,proposals=()):
     entries=targets(b)
     hashes={x["sha"] for x in entries.values()} | {x["sha"] for shot in inputs for x in shot["images"]}
+    candidates={p["media"]["sha"] for p in proposals if p.get("media")}
+    # Local attribution is separate from provider provenance and reuse eligibility.
+    declared=[]
+    for sha in sorted(x for x in hashes | candidates if x and re.fullmatch("[0-9a-f]{64}",x)):
+        meta=root/"codex-art"/(sha+".json")
+        if not meta.is_file():continue
+        try:
+            if read(meta)==dict(source="codex-imagegen",sha=sha):declared.append(sha)
+        except (ValueError,OSError):
+            continue
     return dict(targets=entries,models=MODELS,default=DEFAULT,
+                codexSources=declared,
                 sources={sha:info for sha in hashes if (info:=source(root,sha))})
 
 def plan(root,b,key,model="",prompt=""):
@@ -90,7 +103,7 @@ def plan(root,b,key,model="",prompt=""):
                            review=review_for(root,b),previous=read(previous) if previous.exists() else None))
     return dict(version=b["version"],key=key,title=item["name"],request=body,modelName=name,estimatedCny=price,
                 current=source(root,item["sha"]),reviewed=token,
-                humanReview=f'http://127.0.0.1:18736/?id={b["project"]}&view=assets&seedream={key}&model={model}')
+                humanReview=f'{workflow.web_origin()}/?id={b["project"]}&view=assets&seedream={key}&model={model}')
 
 def generate(root,b,a):
     """Caller holds the project lock. Consume confirmation before the only billable request."""
@@ -107,7 +120,8 @@ def generate(root,b,a):
         resp=requests.post(ENDPOINT,headers=client.headers,json=body,timeout=(12,240),allow_redirects=False)
     except requests.RequestException:
         raise ValueError("方舟返回状态不明，请先查控制台账单。未自动重发。") from None
-    require(resp.status_code==200,f"Seedream 返回 HTTP {resp.status_code}，请在方舟核对模型权限、额度或审核结果。未重发。")
+    if resp.status_code!=200:
+        raise ValueError(f"Seedream 返回 HTTP {resp.status_code}"+ark.failure_detail(resp)+"，请在方舟核对模型权限、额度或审核结果。未重发。")
     try:
         data=resp.json()
         rows=data["data"]

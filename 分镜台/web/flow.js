@@ -7,8 +7,22 @@ function thumbMode(a){
  if(a.kind==='角色'&&a.ref===a.key+'.png')return 'bl';
  return a.kind==='道具'?'fit':'center'
 }
-function assetThumb(a){
- return `<span class="artThumb ${thumbMode(a)}">${img(assetSrc(a),a.name)}</span>`
+// Only presentation views may opt in to unapproved artwork. Production and comparison use current images.
+function previewArt(k,current){
+ const candidate=!current&&pendingSrc(k);
+ return {url:current||candidate,pending:!!candidate}
+}
+function previewImage({url,pending},name){
+ return img(url,name)+(pending?'<span class="pendingPreview" title="候选原图，尚未采纳">待审</span>':'')
+}
+function assetThumb(a,allowPending=false){
+ const art=allowPending?previewArt(a.key,assetSrc(a)):{url:assetSrc(a)};
+ return `<span class="artThumb ${art.pending?'fit':thumbMode(a)}">${previewImage(art,a.name)}</span>`
+}
+function profilePreview(a,openDossier=false){
+ const art=previewArt(a.key,assetSrc(a));
+ const action=openDossier?'asset:'+a.key:art.url?'photo:'+art.url:'upload:frame:'+a.key;
+ return `<button class="profileThumb" data-a="${esc(action)}">${previewImage(art,a.name)}</button>`
 }
 function thumbOptions(a){
  if(!a.sha)return '';
@@ -22,7 +36,22 @@ const kindIcon=k=>({'角色':'user-round','场景':'panels-top-left','道具':'b
 const badgeKind=a=>`<span class="kindText" style="color:${assetColor(a.kind)}">${I(kindIcon(a.kind))}${esc(a.kind)}</span>`;
 const readableProposal=x=>x.kind==='harness'?'Harness · '+x.label:taskNames[x.kind];
 let flowView='nodes',flowChoice='shot',canvasState=null,canvasObserver=null;
-const flowBar=()=>`<div class="flowSteps">${D.flow.steps.map((x,i)=>`<button data-a="stage:${x.key}" class="${x.complete?'finished':x.key===D.flow.next.step?'current':''}"><span>${x.complete?I('check'):z(i+1)}</span>${esc(x.name)}<small>${x.num}/${x.total}</small></button>`).join('')}</div>`;
+function flowBar(){
+ const queue=artQueue(),keys=new Set(queue.map(p=>p.media.key));
+ return `<div class="flowSteps">${D.flow.steps.map((x,i)=>{
+  const waiting=x.key==='reference'?B.assets.filter(a=>keys.has(a.key)).length:
+     x.key==='frames'?D.requiredFrames.filter(n=>keys.has(key(n))).length:0;
+  const count=waiting?waiting+' 待审':x.key==='reference'&&!x.total?D.flow.counts.referenceImages+' 张':x.num+'/'+x.total;
+  const complete=x.complete&&!waiting;
+  return `<button data-a="${waiting?'artReview':'stage:'+x.key}" class="${complete?'finished':waiting||x.key===D.flow.next.step?'current':''}"><span>${complete?I('check'):z(i+1)}</span>${esc(x.name)}<small>${count}</small></button>`
+ }).join('')}</div>`
+}
+function previewPair(i){
+ return '<div class="nodePair">'+[false,true].map(end=>{
+  const art=boardArt(i,end);
+  return `<div>${previewImage(art,art.label)}<small>${esc(art.pending?key(i+Number(end))+(end?' 尾帧':' 首帧'):art.label)}</small></div>`
+ }).join('')+'</div>'
+}
 function setFocus(i,choice='shot'){
  sel=Math.max(0,Math.min(i,B.shots.length-1));cursor=B.shots[sel]?.start||0;
  flowChoice=choice;flowView='nodes';go('flow')
@@ -31,9 +60,9 @@ function workflowPage(){
  const s=B.shots[sel],n=D.flow.counts,items=D.proposals.filter(x=>x.kind==='harness');
  const title=`<div class="flowTitle"><div class="row wrap"><h2>工作流</h2><div class="segment">${btn('showMap:nodes','节点画布','workflow',flowView==='nodes'?'on':'') }${btn('showMap:matrix','绑定表','table-2',flowView==='matrix'?'on':'')}${B.assets.length?btn('quickCompare','跨镜对照','columns-2'):''}</div>
  <small class="flowStats">${n.assets} 项资产　·　${n.bindings} 条绑定</small></div>
- <div class="group wrap">${s?.inputPlan?btn('inputs:'+sel,'生成方案','layers-3','sm out'):''}${btn('checks',D.flow.issues.length?'检查 '+D.flow.issues.length:s?'检查通过':'待拆镜','list-checks',D.flow.issues.length?'sm active':'sm good')}
+ <div class="group wrap">${sampleEntry()}${s?.inputPlan?btn('inputs:'+sel,'生成方案','layers-3','sm out'):''}${btn('checks',D.flow.issues.length?'检查 '+D.flow.issues.length:s?'检查通过':'待拆镜','list-checks',D.flow.issues.length?'sm active':'sm good')}
  ${btn('inbox','草案 '+items.length,'inbox',items.length?'sm active':'sm out') }${btn('harness','Harness','plug-zap','sm out') }${s?btn('bindings:'+sel,'编辑绑定','git-merge','hot sm'):''}</div></div>`;
- const strip=`<div class="flowStrip">${B.shots.map((sh,j)=>`<button data-a="focus:${j}" aria-current="${j===sel}">${img(frame(j),sh.id)}<span><time>${sh.id} · ${sh.seconds}s</time><b>${esc(sh.name)}</b></span></button>`).join('')}</div>`;
+ const strip=`<div class="flowStrip">${B.shots.map((sh,j)=>`<button data-a="focus:${j}" aria-current="${j===sel}">${shotThumb(j,sh.id)}<span><time>${sh.id} · ${sh.seconds}s</time><b>${esc(sh.name)}</b></span></button>`).join('')}</div>`;
  const content=!s?`<div class="p20">${noShots()}</div>`:flowView==='matrix'?bindingTable():`<div class="flowWork"><div class="mapArea"><div class="mapToolbar">
  <div class="row"><strong>${s.id}　${esc(s.name)}</strong><small>${esc(s.scene||'')}　·　${s.seconds}s</small></div>
  <div class="group">${icon('canvas:less','minus','缩小')}<span id="mapZoom">100%</span>${icon('canvas:more','plus','放大')}${icon('canvas:fit','scan','适配画布')}${icon('canvas:reset','rotate-ccw','恢复自动布局')}</div></div>
@@ -44,7 +73,7 @@ function workflowPage(){
 }
 function bindingTable(){
  return `<div class="tableScroll scroll"><table class="bindingTable"><thead><tr><th>资产 / 镜头</th>${B.shots.map((s,j)=>`<th><button data-a="focus:${j}"><time>${s.id}</time> ${esc(s.name)}</button></th>`).join('')}</tr></thead>
- <tbody>${B.assets.map(a=>`<tr><th><button data-a="asset:${esc(a.key)}">${assetThumb(a)}<span>${badgeKind(a)}<b>${esc(a.name)}</b></span></button></th>
+ <tbody>${B.assets.map(a=>`<tr><th><button data-a="asset:${esc(a.key)}">${assetThumb(a,true)}<span>${badgeKind(a)}<b>${esc(a.name)}</b></span></button></th>
  ${B.shots.map((s,i)=>{const x=picked(s,a.key);return `<td><button class="${x?'bound':'unbound'}" style="--tint:${assetColor(a.kind)}" data-a="bindings:${i}:${a.key}" title="编辑 ${s.id} 与 ${esc(a.name)} 的绑定">${x?`<b>${esc(x.mode)}</b><small>${esc(stateOf(a,x)?.name)}</small>`:s.refs?.includes(a.key)?'待细分':I('plus')}</button></td>`}).join('')}</tr>`).join('')}</tbody></table></div>`
 }
 function mapModel(){
@@ -56,14 +85,14 @@ function mapModel(){
  assets.forEach((a,j)=>{
   const x=picked(s,a.key),v=stateOf(a,x),kind=a.kind,id='asset-'+a.key;
   add(id,20,(h-assets.length*87)/2+87*j+5,235,76,assetColor(kind),
-   `<div class="nodeAsset">${assetThumb(a)}<span><span class="nodeKicker">${esc(kind)}　${esc(x?.mode||'待绑定')}</span><b>${esc(a.name)}</b><small>${esc(v?.name||a.key)}</small></span></div>`,'inspectNode:'+id);
+   `<div class="nodeAsset">${assetThumb(a,true)}<span><span class="nodeKicker">${esc(kind)}　${esc(x?.mode||'待绑定')}</span><b>${esc(a.name)}</b><small>${esc(v?.name||a.key)}</small></span></div>`,'inspectNode:'+id);
   wire(id,'shot',assetColor(kind),a.key)
  });
  if(!assets.length)add('add',20,h/2-35,235,70,'#8ba8c6',`<div class="nodeFoot">${I('plus')} 选择本镜资产</div>`,'bindings:'+i);
  add('shot',352,h/2-154,235,308,'#feb56f',`<div class="nodeTitle">${I('clapperboard')} ${s.id}　${esc(s.name)}<time>${s.seconds}s</time></div>
- <div class="nodePair"><div>${img(linkFrame(i),key(i))}<small>${i&&i<=done()?'实片尾帧':key(i)+' 首帧'}</small></div><div>${img(frame(i+1),key(i+1))}<small>${key(i+1)} 尾帧</small></div></div>
+ ${previewPair(i)}
  <div class="nodeFoot">${s.direction?.beats.length||0} 段表演　·　${s.lines?.length||0} 句台词</div>`,'inspectNode:shot');
- add('prompt',681,h/2-234,225,123,'#b3a2ff',`<div class="nodeTitle">${I('file-text')} 视频提示词</div><div class="nodeBody"><b>${esc(model().name)}</b><small>${s.inputPlan?s.inputPlan.label+' · '+s.inputPlan.count+' 图':s.prompt.length+' 字符'} · ${B.settings.resolution}</small></div>`,'inspectNode:prompt');
+ add('prompt',681,h/2-234,225,123,'#b3a2ff',`<div class="nodeTitle">${I('file-text')} 视频提示词</div><div class="nodeBody"><b>${esc(model().name)}</b><small>${s.inputPlan?D.inputs[sel].label+' · '+s.inputPlan.count+' 图':s.prompt.length+' 字符'} · ${B.settings.resolution}</small></div>`,'inspectNode:prompt');
  add('review',681,h/2-62,225,125,'#ffc676',`<div class="nodeTitle">${I('user-round-check')} 人工审核</div><div class="nodeBody"><b>${decisions[assigned(i)][0]}</b><small>本版通过 ${count()} / ${B.shots.length} 镜</small></div>`,'inspectNode:review');
  add('take',681,h/2+112,225,124,'#80d2c2',`<div class="nodeTitle">${I('film')} 实片接力</div><div class="nodeBody"><b>${i<done()?'已验收':i>done()?'等待 '+sid(i-1)+' 尾帧':ok()?'进入生成队列':'等待分镜通过'}</b><small>${i<B.shots.length-1?'验收后传给 '+sid(i+1):'最后一镜 · 剪辑交付'}</small></div>`,'inspectNode:take');
  wire('shot','prompt','#b3a2ff');wire('prompt','review','#ccaf7a');wire('review','take','#80d2c2',null,!ok());
@@ -225,7 +254,7 @@ function shotBoundList(s,i,panel=false){
  return `<div class="bindList">${(s.refs||[]).map(k=>{
   const a=asset(k),x=picked(s,k);
   return `<button class="miniAsset" data-a="${panel?'inspectNode:asset-':'asset:'}${esc(a.key)}" style="--tint:${assetColor(a.kind)}">
-   ${assetThumb(a)}<span class="grow"><b>${esc(a.name)}</b><small>${esc(stateOf(a,x)?.name||a.key)}${x?.link?' · '+esc(nameOf(x.link)):''}</small></span>
+   ${assetThumb(a,true)}<span class="grow"><b>${esc(a.name)}</b><small>${esc(stateOf(a,x)?.name||a.key)}${x?.link?' · '+esc(nameOf(x.link)):''}</small></span>
    <span class="kindText">${esc(x?.mode||a.kind)}</span>${I('chevron-right')}</button>`
  }).join('')||'<p class="dim">此镜还未选择资产。</p>'}</div>`
 }
@@ -238,7 +267,7 @@ function dock(){
  if(a){
   const x=picked(s,a.key),log=assetActivity(s,a.key,true);
   content=`<div class="spread">${badgeKind(a)}<time>${esc(a.key)}</time>${icon('inspectNode:shot','x','返回本镜')}</div>
-  <button class="profileThumb" data-a="asset:${a.key}">${img(assetSrc(a),a.name)}</button>
+  ${profilePreview(a,true)}
   ${head(a.name,btn('asset:'+a.key,'完整设定','book-open','text'))}
   <p>${esc(a.profile?.identity||a.note)}</p>
   ${artButton(a.key)}
@@ -257,8 +286,8 @@ function dock(){
  }else if(flowChoice==='take'){
   const real=i&&i<=done();
   content=`${head('实片接力',tag(done()+' / '+B.shots.length,'green'))}
-   <div class="nodePair">${[linkFrame(i),frame(i+1)].map((src,n)=>`<div>${img(src,key(i+n))}<small>${n?'目标 '+key(i+1):real?'已验收尾帧':'计划 '+key(i)}</small></div>`).join('')}</div>
-   <p>${i?(real?'已接收 ':'等待 ')+sid(i-1)+' 验收实片的最后一帧。':'从 K00 起拍。'}${i<B.shots.length-1?'本镜验收后，真实尾帧作为 '+sid(i+1)+' 首帧。':'本镜是结尾。'}</p>
+   ${previewPair(i)}
+   <p>${i?(real?'已接收 ':'等待 ')+sid(i-1)+' 验收实片的最后一帧。':'从 K00 起拍。'}${i<B.shots.length-1?'本镜实际尾帧接到 '+sid(i+1)+'，批量生成后逐镜验收。':'本镜是结尾。'}</p>
    ${fieldView('接戏要点',s.direction?.continuity||s.exit)}
    ${fieldView('本镜预算',cost(s.seconds)+' · '+s.seconds+' 秒')}
    ${btn('nav:shoot','查看生成与验收队列','clapperboard','out')}`
@@ -287,14 +316,15 @@ function showDossier(k){
  }).join('');
  modal(a.kind+'　·　'+a.name,`<div class="detail dossier">
  <div class="stack">
- <button class="profileThumb" data-a="${a.sha?'photo:'+assetSrc(a):'upload:frame:'+k}">${img(assetSrc(a),a.name)}</button>
+ ${profilePreview(a)}
+ ${localAudition(pendingArt(k)?.media)}
  <div class="spread">${badgeKind(a)}<time>${esc(a.key)}</time></div>
  ${thumbOptions(a)}
  ${p?.aliases?.length?fieldView('别名',p.aliases.join('、')):''}
  ${fieldView('视觉锚点',a.note)}
  <div class="lines"><h4>出场记录　<small>${ids.length} 镜</small></h4>${bindings||'未分配镜头'}</div>
  <details><summary>设定图绘制要求</summary><pre id="refPrompt">${esc(D.bindingGuide.prompts[k])}</pre>${btn('copyField:refPrompt','复制绘制要求','copy','out')}</details>
- <small>全能参考按清单发送选中的图片。首尾帧模式只发两张镜头图。</small>
+ <small>${B.settings.model===kling45?'可灵插件支持首帧接力和首尾帧。绑定图供造型和场景对照，实际接力取上一镜实片尾帧。':'全能参考按清单发送选中的图片。首尾帧模式只发两张镜头图。'}</small>
  </div>
  <div class="stack"><div class="spread"><h2>${esc(a.name)}</h2>${tag(p?'已建设定':'待完善',p?'green':'warn')}</div>
  <div class="profileFields">${profileFields(a)}</div>
@@ -352,7 +382,7 @@ function bindEditor(a,s,open){
  const pos=(key,label,def)=>`<label>${label}<input type="number" step=".01" min="0" max="${s.seconds}" data-bind="${key}" value="${x?.[key]??def}"></label>`;
  const text=(key,label,h)=>`<label>${label}<textarea rows="2" data-bind="${key}" placeholder="${h}">${esc(x?.[key])}</textarea></label>`;
  return `<details class="linkEdit ${bound?'linked':''}" data-item="${esc(a.key)}" ${open?'open':''}>
- <summary><span class="row"><input type="checkbox" class="useLink" aria-label="绑定 ${esc(a.name)}" ${bound?'checked':''} ${!p?'disabled':''}>${assetThumb(a)}<span class="grow"><b>${esc(a.name)}</b><small> ${esc(a.key)}</small></span>${badgeKind(a)}
+ <summary><span class="row"><input type="checkbox" class="useLink" aria-label="绑定 ${esc(a.name)}" ${bound?'checked':''} ${!p?'disabled':''}>${assetThumb(a,true)}<span class="grow"><b>${esc(a.name)}</b><small> ${esc(a.key)}</small></span>${badgeKind(a)}
  <span class="editMeta">${p?esc(x?x.mode+' · '+stateOf(a,x)?.name:bound?'待细分':'未绑定'):'先补设定'}</span></span></summary>
  ${p?`<fieldset ${bound?'':'disabled'}>
  <div class="bindSettings">
@@ -461,14 +491,15 @@ function showHarness(){
  <div class="spread"><h4>PowerShell 查询当前项目</h4>${btn('copyField:cliText','复制命令','copy','text')}</div>
  <pre id="cliText">${esc(invoke)} studio_status --project ${esc(B.project)}${B.shots.length?'\n'+esc(invoke)+' studio_shot --project '+esc(B.project)+' --shot '+sid(sel):''}</pre>
  <div class="spread"><h4>给智能体的任务</h4>${btn('copyField:agentTask','复制任务','copy','text')}</div>
- <pre id="agentTask">打开镜前项目 ${esc(B.project)}，用 studio_status 核对当前版本。${B.shots.length?'读取 '+sid(sel)+' 的镜头设计及关联资产，检查台词归属、动作主体、手持关系和接帧。':'从 studio_story 读取简报和 schema，编写有设定与绑定的完整分镜。'}有修改时先用 studio_preview 验证，然后用 studio_propose 提交草案，将 humanReview 链接交给我。等我确认，保留现有审核记录。</pre>
- <div class="hint">命令行可独立运行。用 studio_seedream 预览生图并交给用户确认。图片通过 studio_image 按需读取，studio_stage_png 可送审本地图片。工具不提供代审、提交付费生成或验收实片的操作。</div>`,
+ <pre id="agentTask">打开镜前项目 ${esc(B.project)}，用 studio_status 核对当前版本。${B.shots.length?'读取 '+sid(sel)+' 的镜头设计及关联资产，检查台词归属、动作主体、手持关系和接帧。':'从 studio_story 读取简报和 schema，编写有设定与绑定的完整分镜。'}有修改时先用 studio_preview 验证，然后用 studio_propose 提交草案，将 humanReview 链接交给我。等我确认，保留现有审核记录。${usingKling()?'在分镜通过后拟出可灵生成计划，将审核链接交给我。仅当我在生成页授权本批次后，才使用 studio_kling_run 执行一次。生成后等我逐镜验收，全部通过后再本地剪辑。':''}</pre>
+ <div class="hint">命令行可独立运行。用 studio_seedream 预览生图并交给用户确认。图片通过 studio_image 按需读取，studio_stage_png 可送审本地图片。分镜审核和实片验收由你完成。可灵仅可执行你在生成页明确授权的一次性计划。</div>`,
  btn('inbox','查看草案','inbox','out')+btn('close','完成','check','hot'),'wide')
 }
 async function openInbox(){
  await pull(B.project);
  const items=D.proposals.filter(x=>x.kind==='harness');
  modal('Harness 草案箱',`<div class="spread"><h3>待你决定　${items.length}</h3>${btn('inbox','刷新','refresh-cw','text')}</div>
+ ${artQueue().length?btn('artReview','对照审核全部候选图','images','hot'):''}
  ${items.map(x=>`<div class="item">${I(x.media?'image':'file-text')}<div class="grow"><b>${esc(x.label)}</b><p class="dim">${time(x.time)} · ${esc(x.media?.key||'剧本与设定')} · ${esc(x.impact.direct.join('、')||'项目设定')}</p></div>${btn('proposal:'+x.id,'查看变化','arrow-up-right','out')}</div>`).join('')||'<p>本版暂无待审草案。提交草案后点刷新，或直接打开工具返回的审核链接。</p>'}
  <p class="hint">只显示基于当前版本与本次审核的待审稿。采纳后生成新版本，其他旧稿自动过期。退回时可写明理由供智能体读取。</p>`,btn('harness','接入说明','plug-zap','out')+btn('close','关闭'))
 }
@@ -522,6 +553,7 @@ function harnessProposal(p){
  <div class="lines"><p>直接影响　${ids(p.impact.direct)}　 ·　接帧重检　${ids(p.impact.relay)}</p>
  ${m?'':'<p>提示词变化　'+ids(p.impact.changedPrompts)+'</p>'}</div>
  ${compare}
+ ${m&&artQueue().length>1?`<div class="hint">单独采纳会让其他候选过期。如需保留多张，请一起审核。${btn('artReview','审核全部 '+artQueue().length+' 张原图','images','active')}</div>`:''}
  ${m?.origin?`<details><summary>Seedream 文生图原件 · 核对提示词与来源</summary><p>${esc(m.origin.model)}　·　${time(m.origin.created)}</p><pre>${esc(m.origin.prompt)}</pre><small>SHA-256　${esc(m.sha)}</small></details>`:''}
  ${p.impact.issues?.length?`<details><summary>场记提示 · ${p.impact.issues.length} 项</summary><div class="lines padtop">${p.impact.issues.map(d=>`<p>${esc(d.id)}　${esc(d.message)}</p>`).join('')}</div></details>`: ''}
  <div class="hint">采纳会保留当前版本，另存新版本并重新审核分镜。采纳不会触发视频生成。</div>
@@ -577,42 +609,51 @@ function imagePlan(i,compact=false){
   const source=x.sha?x.file:waiting&&B.frames[i]?.sha?x.preview:null;
   const url=source?media(source)+'?v='+(x.sha||B.frames[i]?.sha||''):'';
   return `<button class="inputPic ${waiting?'notReady':''}" ${url?'data-a="photo:'+esc(url)+'"':'disabled'} title="图片${x.number} · ${esc(x.name)} · ${esc(x.role)}">
-    ${img(url,x.name)}<b>${x.number}</b><span>${esc(waiting?'计划图 · 待接力':x.name)}</span></button>`
+    ${img(url,x.name)}<b>${x.number}</b><span>${esc(waiting?(source?'计划图 · 待接力':'待上镜尾帧'):x.name)}</span></button>`
  }).join('')}</div>`
 }
 function planSummary(i,mini=false){
  const s=B.shots[i],p=s?.inputPlan,input=D.inputs?.[i];
  if(!p||!input)return '';
+ const opening=i===0&&!frame(0)&&pendingArt('K00');
  return `<div class="autoPlan"><button data-a="inputs:${i}" class="inspectInput">
- ${I('layers-3')}<b>${p.label} · ${p.count} 张</b><span>${input.issues.length?'需处理':p.policy==='auto'?'自动选择':'手动指定'}</span>${I('chevron-right')}</button>
- ${mini?'':imagePlan(i,true)}${input.issues.length?`<small class="red">${esc(input.issues.join('、'))}</small>`:''}</div>`
+ ${I('layers-3')}<b>${input.label} · ${p.count} 张</b><span>${input.issues.length?'需处理':p.policy==='auto'?'自动选择':'手动指定'}</span>${I('chevron-right')}</button>
+ ${mini?'':imagePlan(i,true)}${opening?btn('artReview','K00 起始画面待采纳','images','text sm'):''}${input.issues.length?`<small class="red">${esc(input.issues.filter(x=>!(opening&&x==='缺少起始画面')).join('、'))}</small>`:''}</div>`
 }
-function orderedPlan(i){
+function voiceSamples(refs){
+ if(!refs?.length)return '';
+ return refs.map(x=>`<div class="lines voiceSample"><small>${x.number?'音频 '+x.number+' · ':''}${esc(x.name)}　${esc(x.shot)} · ${x.start.toFixed(2)}–${x.end.toFixed(2)} 秒</small>
+ ${x.file?`<audio controls preload="none" src="${media(x.file)}"></audio>`:''}</div>`).join('')
+}
+function orderedPlan(i,batch=false){
  const s=B.shots[i],p=s.inputPlan,r=D.inputs[i];
+ const plugin=usingKling(),opening=i===0&&!frame(0)&&pendingArt('K00');
  const skip=p?.candidates.filter(x=>!x.selected)||[];
  return `<div class="planInfo">
  <div class="spread wrap"><div class="row wrap"><h2>${r.label}</h2>${tag(p?.policy==='auto'?'Harness 自动选择':'指定模式',p?.policy==='auto'?'green':'warn')}${tag(r.images.length+' 张图片')}</div>
- <small>${esc(model().name)}　·　${r.settings.resolution}　·　${s.seconds} 秒　·　无声</small></div>
- ${p?`<p>${p.policy!=='auto'?'自动建议'+(p.auto==='frames'?'首尾帧':'全能参考')+'。':''}${esc(p.reason)}</p>`:''}
- ${imagePlan(i)}
- ${artOrigins(r)}
- <p class="planLimit">${r.mode==='reference'?'所有图片按编号作为参考图发送。图片 1、2 引导起止构图，模型可能偏离指定画面，验收时需对照。':'只发送首帧和尾帧。角色、场景与道具设定通过画面及提示词体现。'}</p>
- ${r.images[0].source==='waiting_for_tail'?`<div class="hint">图片 1 暂用 ${key(i)} 预览。${sid(i-1)} 验收后才换成真实尾帧，付费前会再次显示供你核对。</div>`:''}
+ <small>${esc(model().name)}　·　${r.settings.resolution}　·　${s.seconds} 秒　·　${soundLabel()}</small></div>
+ ${r.audio?.length?`<div class="hint">沿用首镜声线 · ${p?.mode==='frames'?'原首尾帧改作两张全能参考图，不能硬锁端点。':''}只参考音色，不复述样本。${voiceSamples(r.audio)}</div>`:p?`<p>${p.policy!=='auto'&&!plugin?'自动建议'+({frames:'首尾帧',relay:'尾帧接力',reference:'全能参考'}[p.auto]||r.label)+'。':''}${plugin?'首帧接力只传起幅，首尾帧另传指定尾图。':esc(p.reason)}</p>`:''}
+ ${r.extracts?.length?`<div class="hint">生成后按以下台词时间从实片提取角色声音，供后续镜头复用。${voiceSamples(r.extracts)}</div>`:''}
+ ${opening?`<div class="hint">K00 候选图尚未采纳，当前没有正式的起始画面。${btn('artReview','审核原图','images','active')}</div>`:imagePlan(i)}
+ ${plugin?'<small>在生成页审核并授权可灵插件，也可手动下载制作包后导回原片。绑定的角色、场景和道具图仅供美术对照。</small>':artOrigins(r)}
+ <p class="planLimit">${p?.mode==='relay'?'无需预设尾图。'+(r.images[0].role==='first_frame'?'单张首帧约束起幅。':'全能参考引导起幅，可能偏移。'):r.mode==='reference'?'所有图片按编号作为参考图发送。图片 1、2 引导起止构图，模型可能偏离指定画面，验收时需对照。':'只发送首帧和尾帧。角色、场景与道具设定通过画面及提示词体现。'}</p>
+ ${r.images[0].source==='waiting_for_tail'?`<div class="hint">${frame(i)?'图片 1 暂用 '+key(i)+' 预览。':'无需补这张图，等待上镜原始尾帧。'}${batch?'本批次自动使用 '+sid(i-1)+' 的真实尾帧，不再逐镜确认费用。':'单镜提交需等 '+sid(i-1)+' 验收，批量生成按授权自动接力。'}</div>`:''}
  ${skip.length?`<small>未单独发送　${skip.map(x=>esc(x.name)+(r.mode==='frames'?'':'（'+esc(x.excluded)+'）')).join('、')}</small>`:''}
- ${r.issues.map(x=>`<p class="red">${esc(x)}</p>`).join('')}
- <details><summary>实际提示词 · ${s.prompt.length} 字符</summary><pre class="videoPrompt">${esc(s.prompt)}</pre></details>
+ ${r.issues.filter(x=>!(opening&&x==='缺少起始画面')).map(x=>`<p class="red">${esc(x)}</p>`).join('')}
+ ${r.settings.generate_audio?`<details open><summary>原声试听要求 · ${s.lines?.length?s.lines.length+' 句台词':'仅环境音与音效'}</summary><div class="lines padtop">${lines(s)}<small>${esc(s.sound)}</small></div></details>`:''}
+ <details><summary>实际提示词 · ${r.prompt.length} 字符</summary><pre class="videoPrompt">${esc(r.prompt)}</pre></details>
  <details><summary>核对图片顺序与接口参数${r.bytes?' · '+(r.bytes/1e6).toFixed(2)+' MB':''}</summary>
- <pre>${esc(JSON.stringify({settings:r.settings,images:r.images.map(({number,role,file,sha})=>({number,role,file,sha}))},null,2))}</pre></details>
+ <pre>${esc(JSON.stringify({settings:r.settings,audio:r.audio,images:r.images.map(({number,role,file,sha})=>({number,role,file,sha}))},null,2))}</pre></details>
  </div>`
 }
 function showInput(i){
  const s=B.shots[i],p=s.inputPlan;
  if(!p||!D.inputs?.[i])return sheet(i);
- const strip=`<div class="inputTabs">${B.shots.map((sh,j)=>`<button data-a="inputs:${j}" aria-current="${j===i}"><span>${sh.id}　${sh.inputPlan?.label||'首尾帧'}</span><small>${sh.inputPlan?.count||2} 图 · ${decisions[assigned(j)][0]}</small></button>`).join('')}</div>`;
+ const strip=`<div class="inputTabs">${B.shots.map((sh,j)=>`<button data-a="inputs:${j}" aria-current="${j===i}"><span>${sh.id}　${D.inputs[j].label}</span><small>${sh.inputPlan?.count||2} 图 · ${decisions[assigned(j)][0]}</small></button>`).join('')}</div>`;
  modal('生成前审核　·　'+s.id+' '+s.name,strip+orderedPlan(i)+
- `<details><summary>核对表演和台词</summary>${cueList(s)}${lines(s)}</details>
+ `<details><summary>核对表演和台词</summary>${cueList(s)}${B.settings.generate_audio?'':lines(s)}</details>
  ${field('planNote','分镜意见 · 通过仅保存审核结果，不提交生成',drafts[i]??D.form.decisions[i].note,2)}`,
- btn('tune:'+i,'调整模式与图片','sliders-horizontal','out',!p.limit||!!D.busy)+btn('sheet:'+i,'导演详单','notebook-pen','out')+
+ btn('tune:'+i,'调整模式与图片','sliders-horizontal','out',(!p.limit&&!usingKling())||!!D.busy)+btn('sheet:'+i,'导演详单','notebook-pen','out')+
  btn('decide:'+i+':change','退回修改','undo-2','out',!D.complete||!!D.busy)+btn('decide:'+i+':approve','通过本镜','check','hot',!D.complete||!!D.busy||!!D.inputs[i].issues.length),'wide inputDialog');
  $('#planNote').oninput=e=>drafts[i]=e.target.value;
  const tab=$('.inputTabs [aria-current=true]');tab.parentElement.scrollLeft=tab.offsetLeft-tab.parentElement.clientWidth/2
@@ -625,31 +666,40 @@ async function decideInput(i,decision){
  delete drafts[i];hide();await pull(B.project);
  const j=form.decisions.findIndex((x,n)=>n>i&&x.decision==='pending'),k=j<0?form.decisions.findIndex(x=>x.decision==='pending'):j;
  if(k>=0&&B.shots[k]?.inputPlan){if(page==='flow')showInput(k);else if(page==='board')select(k)}
- alertMsg(ok()?'分镜全部通过。仍需逐镜确认费用。':sid(i)+' · '+decisions[decision][0])
+ alertMsg(ok()?'分镜全部通过。请前往生成页核对输入和费用。':sid(i)+' · '+decisions[decision][0])
 }
 function tuneInput(i){
  const s=B.shots[i],p=s.inputPlan;
- const cards=p.candidates.map(c=>`<label class="pickImg"><input type="checkbox" value="${c.key}" ${(p.custom&&p.mode==='reference'?c.selected:c.default)?'checked':''}>
+ const cards=p.candidates.map(c=>`<label class="pickImg"><input type="checkbox" value="${c.key}" ${(p.custom&&['reference','relay'].includes(p.mode)?c.selected:c.default)?'checked':''}>
  ${assetThumb(asset(c.key))}<span>${esc(c.name)}<small>${esc(c.mode+' · '+c.state)}${c.sha?'':' · 缺图'}</small></span></label>`).join('');
- modal(s.id+'　·　调整模式与图片',`<div class="inputModes">${[['auto','Harness 自动选择','按出场方式和转场决定'],['frames','首尾帧','精确控制起止构图'],['reference','全能参考','指定角色、场景和道具图']].map(([k,t,sub])=>`<label><input name="inputMode" value="${k}" type="radio" ${k===p.policy?'checked':''}>${t}<small>${sub}</small></label>`).join('')}</div>
- <p>自动建议${p.auto==='frames'?'首尾帧':'全能参考'}。${esc(p.reason)}</p>
- <div id="customImages" class="lines"><h4>选择本镜参考图</h4><small>前两张保留给起止画面。局部、倒影和背身通常不需要完整人物图。</small>
+ modal(s.id+'　·　调整模式与图片',`<div class="inputModes">${[['auto','Harness 自动选择',usingKling()?'采用首帧接力':'按出场方式和转场决定'],['frames','首尾帧','精确控制起止构图'],['reference','全能参考','指定角色、场景和道具图'],['relay','尾帧接力','只需起幅，按文字结束']].filter(([k])=>!usingKling()||k!=='reference').map(([k,t,sub])=>`<label><input name="inputMode" value="${k}" type="radio" ${k===p.policy?'checked':''}>${t}<small>${sub}</small></label>`).join('')}</div>
+ <p>${usingKling()?'可灵仅发送起幅或首尾帧，不额外传送绑定图和音频。':'自动建议'+(p.auto==='frames'?'首尾帧':'全能参考')+'。'+esc(p.reason)}</p>
+ <div id="customImages" class="lines"><h4>选择本镜参考图</h4><small id="pickTip"></small>
  <div class="refChoices">${cards||'本镜没有可用绑定'}</div></div>
  <div id="modeCount"></div><small>调整后先看影响范围，保存为新版本后需重新审核。</small>`,
  btn('inputs:'+i,'返回','arrow-left','out')+btn('saveInput:'+i,'预览修改','scan-eye','hot'),'wide inputDialog');
  const update=()=>{
-  const mode=$('input[name=inputMode]:checked').value,custom=mode==='reference';
+  const mode=$('input[name=inputMode]:checked').value,custom=mode==='reference'||mode==='relay',relay=mode==='relay';
+  if(usingKling()){
+   $('#customImages').hidden=true;
+   $('#modeCount').textContent=mode==='frames'?'2 张 · 起幅和指定尾图':'1 张 · 首镜用 K00，其余用上一镜实片尾帧';
+   return
+  }
+  $('#pickTip').textContent=relay?'只用一张起幅，首镜用 K00，后续接上镜原始尾帧。额外勾选资产或复用声线时改用全能参考，起幅可能偏移。':'前两张保留给起止画面。局部、倒影和背身通常不需要完整人物图。';
   $('#customImages').hidden=!custom;
-  const n=custom?$$('.pickImg input:checked').length+2:mode==='frames'||p.auto==='frames'?2:2+p.candidates.filter(x=>x.default).length;
+  const n=custom?$$('.pickImg input:checked').length+(relay?1:2):mode==='frames'||p.auto==='frames'?2:2+p.candidates.filter(x=>x.default).length;
   $('#modeCount').textContent='合计 '+n+' 张图片　·　模型全能参考上限 '+p.limit+' 张';
-  $('button[data-a="saveInput:'+i+'"]').disabled=custom&&(n===2||n>p.limit||$$('.pickImg input:checked').some(el=>!asset(el.value).sha))
+  $('button[data-a="saveInput:'+i+'"]').disabled=custom&&((!relay&&n===2)||n>p.limit||$$('.pickImg input:checked').some(el=>!asset(el.value).sha))
  };
- $$('.inputModes input,.pickImg input').forEach(el=>el.onchange=update);update()
+ $$('.inputModes input,.pickImg input').forEach(el=>el.onchange=()=>{
+  if(el.name==='inputMode')$$('.pickImg input').forEach((c,j)=>c.checked=el.value===p.mode?p.candidates[j].selected:el.value==='reference'&&p.candidates[j].default);
+  update()
+ });update()
 }
 function saveInput(i){
  const doc=clone(),s=doc.shots[i],mode=$('input[name=inputMode]:checked').value;
  if(mode==='auto')delete s.generation;
- else s.generation=mode==='frames'?{mode}:{mode,keys:$$('.pickImg input:checked').map(el=>el.value)};
+ else s.generation=mode==='frames'||usingKling()?{mode}:{mode,keys:$$('.pickImg input:checked').map(el=>el.value)};
  return diff(doc,'调整 '+sid(i)+' 的生成模式与图片')
 }
 function diffPlans(d){

@@ -1,10 +1,10 @@
 """Studio domain: episode revisions, shared reference impact, budget, exports, director proposals."""
-import csv,io,os,re,json,shutil,zipfile
+import csv,io,re,json,shutil,zipfile
 from pathlib import Path
 from datetime import datetime
 from PIL import Image
-import director,media,performance
-import routing
+import ark,director,media,performance
+import routing,speech
 from board import (ROOT,PROJECTS,DEFAULT,SETTINGS,KLING,board,build,now,project,put,read,brief,record,
                    stamp,pending,review_for,is_approved,digest,require,fingerprint)
 from pipeline import Pipeline
@@ -18,19 +18,47 @@ SEED=[
  ("Seedance 2.5 Flash","doubao-seedance-2-5-flash-261115",46),
  ("Seedance 2.5","doubao-seedance-2-5-260628",70)]
 def pricing(resolution="720p"):
-    require(resolution in ("720p","1080p"),"请选择 720p 或 1080p")
+    require(resolution in ("480p","720p","1080p"),"请选择 480p、720p 或 1080p")
     hd=resolution=="1080p"
     rates={"Seedance 2.0":51,"Seedance 2.5":77} if hd else {n:r for n,m,r in SEED}
-    tokens=48600 if hd else 21600
-    rows=[dict(name=n,model=m,rate=round(rates[n]*tokens/1_000_000,5),provider="方舟")
-          for n,m,p in SEED if n in rates]
+    rows=[]
+    for name,model,_ in SEED:
+        if name not in rates:continue
+        width,height=media.output_size(model,resolution)
+        tokens=width*height*24/1024
+        rows.append(dict(name=name,model=model,rate=round(rates[name]*tokens/1_000_000,10),provider="方舟"))
+    if resolution=="480p":
+        rows.append(dict(name="可灵 4.5 Preview 样片",model=routing.KLING45,manual=True,rate=.11,provider="国内会员优惠低至 · 手动"))
+        return sorted(rows,key=lambda x:x["rate"])
     rows+=[dict(name="可灵 3.0 无声",model=KLING,manual=True,rate=.8 if hd else .6,provider="百炼"),
            dict(name="可灵 3.0 有声",rate=1.2 if hd else .9,provider="百炼"),
            dict(name="可灵 4.0 有声",rate=1.5 if hd else 1,provider="百炼")]
     return sorted(rows,key=lambda x:x["rate"])
 
+def batch_plan(flow,shots):
+    b=flow.b
+    flow.verify()
+    require(not flow.d["active"],"请先处理已有片段或任务")
+    require(isinstance(shots,list) and shots and shots==[s["id"] for s in b["shots"][flow.i:flow.i+len(shots)]],
+            "请从待制作的第一镜开始连续选择，不能跳过接点")
+    cfg=b["settings"]
+    rate=next((x for x in pricing(cfg["resolution"]) if x.get("model")==cfg["model"]),None)
+    require(rate and not rate.get("manual"),"批量生成仅支持已标价的方舟视频模型")
+    first=flow.inputs()
+    require(first["ready"],"请核对第一镜的实际输入")
+    review=review_for(flow.root,b)
+    seconds=0
+    manifests=[]
+    for i,sid in enumerate(shots,flow.i):
+        info=routing.describe(flow.root,b,flow.d,i,review)
+        require(not info["issues"] and all(x["sha"] and x["file"] for x in info["images"][1:]),sid+" 输入材料不完整或超出限制")
+        manifests.append(fingerprint(info))
+        seconds+=b["shots"][i]["seconds"]
+    return dict(shots=shots,manifests=manifests,version=b["version"],first=first["inputHash"],seconds=seconds,
+                estimate=f'{seconds*rate["rate"]:.2f}',rate=rate["rate"],review=fingerprint(review))
+
 def ready(b):
-    return bool(b["shots"] and all(x["sha"] for x in b["frames"]))
+    return bool(b["shots"] and all(b["frames"][k]["sha"] for k in routing.required_frames(b)))
 
 def create(p,day=None,number=None,title="",idea=""):
     require(not p.exists(),"同名项目已存在")
@@ -44,7 +72,7 @@ def create(p,day=None,number=None,title="",idea=""):
         require(len(title)<=120 and len(idea)<=10000,"片名限 120 字，创意限 10000 字")
         (p/"frames").mkdir(parents=True)
         put(p/"brief.json",dict(card=dict(title=title,hook=idea)))
-    put(p/"story.json",dict(title=title,idea=idea,routing=routing.POLICY,shots=[],assets=[],look="竖屏 9:16。原创人物，现实光影，构图简练，镜头运动符合物理规律。"))
+    put(p/"story.json",dict(title=title,idea=idea,routing=routing.POLICY,settings=dict(SETTINGS,generate_audio=True),shots=[],assets=[],look="竖屏 9:16。原创人物，现实光影，构图简练，镜头运动符合物理规律。"))
     (p/"inbox").mkdir(exist_ok=True)
     snapshot(p,"创建项目")
 
@@ -60,8 +88,8 @@ def catalog():
                              day=meta.get("day"),number=meta.get("number"),
                              cover="frames/K00.png" if (p/"frames"/"K00.png").is_file() else ""))
     dates=[x.stem for x in sorted(ARCHIVE.glob("????-??-??.json"),reverse=True)[:90]]
-    return dict(episodes=episodes,dates=dates,price=pricing(),price1080=pricing("1080p"),codex=bool(director.codex_binary()),
-                ark=bool(os.getenv("ARK_API_KEY")))
+    return dict(episodes=episodes,dates=dates,price=pricing(),price480=pricing("480p"),price1080=pricing("1080p"),codex=bool(director.codex_binary()),
+                ark=ark.configured())
 
 def topics(day):
     require(re.fullmatch(r"\d{4}-\d\d-\d\d",day),"日期格式无效")
@@ -74,7 +102,7 @@ def audit(b):
         if i and b["shots"][i-1]["exit"]!=s["entry"]:item("上镜落幅与本镜起幅文字有差异，核对接点")
         if not s.get("refs"):item("未关联资产")
         if not s.get("direction"):item("未分段设计神态、动作与摄影")
-        if any(not b["frames"][k]["sha"] for k in (i,i+1)):item("待补齐关键帧")
+        if (not i and not b["frames"][0]["sha"]) or (not routing.relay(s) and not b["frames"][i+1]["sha"]):item("待补齐关键帧")
         end=0
         for a,z,t in s.get("lines",[]):
             if end>a:item("台词重叠")
@@ -87,8 +115,11 @@ def usage(b,key):
 
 def signature(b,i):
     s=b["shots"][i]
+    import voicebank
+    pinned=voicebank.seeds(b)
+    refs={k:pinned[k]["sha"] for k in voicebank.speakers(b,i) if k in pinned}
     return fingerprint(dict(settings=routing.settings_for(b,s),images=[x["sha"] for x in routing.files_for(s)],prompt=s["prompt"],seconds=s["seconds"],
-                            a=b["frames"][i]["sha"],z=b["frames"][i+1]["sha"]))
+                            a=b["frames"][i]["sha"],z=b["frames"][i+1]["sha"],voices=refs))
 
 def impact(a,b):
     end=max(len(a["shots"]),len(b["shots"]))
@@ -185,21 +216,30 @@ def restore(root,b,version):
     return replace(root,b,old["story"],"恢复历史版本",old["files"])
 
 def set_frame(root,b,key,file):
-    with Image.open(file) as im:
-        require(im.format=="PNG" and max(im.size)<=4096 and file.stat().st_size<22000000,"请使用 22 MB 以内 PNG，长边不超过 4096")
-        im.verify()
+    return set_artwork(root,b,{key:file},"替换 "+key)
+
+def set_artwork(root,b,pictures,label,expected=None):
+    """Apply all selected originals as one revision, without intermediate review changes."""
+    require(pictures,"请选择待采纳的原图")
     story=read(root/"story.json")
     files={x.name:pack_frame(root,x) for x in (root/"frames").glob("*.png")}
-    if re.fullmatch("K[0-9]{2}",key):
-        require(int(key[1:])<len(b["frames"]),"无此关键帧")
-        name=key+".png"
-    else:
-        asset=next((x for x in story["assets"] if x["key"]==key),None)
-        require(asset and re.fullmatch("[A-Za-z0-9_-]{1,36}",key),"无此素材")
-        name="ref-"+key+".png"
-        asset["ref"]=name
-    files[name]=pack_frame(root,file)
-    return replace(root,b,story,"替换 "+key,files)
+    for key,file in pictures.items():
+        with Image.open(file) as im:
+            require(im.format=="PNG" and max(im.size)<=4096 and file.stat().st_size<22000000,"请使用 22 MB 以内 PNG，长边不超过 4096")
+            im.verify()
+        if re.fullmatch("K[0-9]{2}",key):
+            require(int(key[1:])<len(b["frames"]),"无此关键帧")
+            name=key+".png"
+        else:
+            asset=next((x for x in story["assets"] if x["key"]==key),None)
+            require(asset and re.fullmatch("[A-Za-z0-9_-]{1,36}",key),"无此素材")
+            name="ref-"+key+".png"
+            asset["ref"]=name
+        files[name]=pack_frame(root,file)
+        if expected is not None:
+            require(files[name]==expected[key] and digest(root/"library"/(files[name]+".png"))==expected[key],
+                    "图片已变化，请重新预检")
+    return replace(root,b,story,label,files)
 
 def index(root):
     b=board(root,True)
@@ -222,12 +262,15 @@ def index(root):
             if i>=len(b["shots"]) or signature(old,i)!=signature(b,i):break
             k+=1
         if k>len(prod["accepted"]):reuse.append(dict(version=v["version"],count=k))
-    outputs=[str(x.relative_to(root).as_posix()) for x in sorted((base/"edits").glob("*/*.mp4"),reverse=True)[:10]]
+    films=[x for x in (base/"edits").glob("*/*.mp4") if not x.parent.name.startswith(".") and not x.name.startswith(".")]
+    outputs=[x.relative_to(root).as_posix() for x in sorted(films,key=lambda x:x.stat().st_mtime_ns,reverse=True)[:10]]
+    screeners=[dict(name=x.stem,path=x.relative_to(root).as_posix()) for x in sorted((base/"screeners").glob("*.mp4")) if x.is_file() and x.resolve().is_relative_to(root)]
     reel=root/"exports"/b["version"]/"previz"/"静帧预演.mp4"
     form=review_for(root,b)
-    return dict(b=b,form=form,inputs=[routing.describe(root,b,prod,i,form) for i in range(len(b["shots"]))],flow=workflow.status(b,form,prod,outputs,proposals),story=read(root/"story.json"),checks=audit(b),
+    return dict(b=b,form=form,screeners=screeners,speech=speech.results(root,b,prod),outputSize=media.edit_size(b["settings"]),
+                inputs=[routing.describe(root,b,prod,i,form) for i in range(len(b["shots"]))],flow=workflow.status(b,form,prod,outputs,proposals),story=read(root/"story.json"),checks=audit(b),
                 preview=reel.relative_to(root).as_posix() if reel.is_file() else None,
-                complete=ready(b),progress=prod,revisions=versions,proposals=proposals,
+                complete=ready(b),requiredFrames=routing.required_frames(b),progress=prod,revisions=versions,proposals=proposals,
                 mix=read(mix) if mix.is_file() else None,outputs=outputs,reuse=reuse)
 
 def recover(root,version):
@@ -242,10 +285,22 @@ def recover(root,version):
         require(t["qc"]["clip_sha"]==chain[i]["qc"]["clip_sha"],"已有片与旧版不匹配")
     for t in chain[f.i:count]:
         old_folder=root/"production"/version/t["take"]
-        require(digest(old_folder/"clip.mp4")==t["qc"]["clip_sha"] and digest(old_folder/"last.png")==t["qc"]["tail_sha"],"旧片已更改")
+        require(digest(old_folder/"clip.mp4")==t["qc"]["clip_sha"] and media.valid_tail(old_folder,t["qc"]),"旧片已更改")
         name="reuse-"+stamp()
         shutil.copytree(old_folder,f.base/name)
-        f.d["accepted"].append(dict(t,take=name,from_version=version))
+        reused=dict(t,take=name,from_version=version)
+        for ref in reused.get("voices",[]):
+            sample=f.base/name/Path(ref["file"]).name
+            require(digest(sample)==ref["sha"],"复用的声线文件有变化")
+            ref["file"]=sample.relative_to(root).as_posix()
+        for ref in reused.get("voiceInputs",[]):
+            import voicebank
+            sample=next((x for take in f.d["accepted"] for x in take.get("voices",[]) if x["actor"]==ref["actor"] and x["sha"]==ref["sha"]),None)
+            pinned=voicebank.seeds(f.b).get(ref["actor"])
+            if pinned and pinned["sha"]==ref["sha"] and digest(root/pinned["file"])==ref["sha"]:sample=pinned
+            require(sample,"请先复用匹配的声线来源")
+            ref["file"]=sample["file"]
+        f.d["accepted"].append(reused)
     f.verify()
     f.save()
 
@@ -263,7 +318,7 @@ def export(root,b):
     w.writerow(["镜号","场次","入点秒","时长","景别","焦段","运镜","动作","声音","对白","关联素材","首帧","尾帧","生成词","复核","表演变化","潜台词","构图与站位","灯光","接戏"])
     for i,s in enumerate(b["shots"]):
         row=[s["id"],s.get("scene",""),s["start"],s["seconds"],s.get("scale",""),s.get("lens",""),s.get("movement",""),s["action"],s["sound"],
-             " / ".join(l[2] for l in s.get("lines",[]))," ".join(s.get("refs",[])),f"K{i:02}",f"K{i+1:02}",s["prompt"],s["check"]]
+             " / ".join(l[2] for l in s.get("lines",[]))," ".join(s.get("refs",[])),(f"S{i:02} 实片尾帧" if i else "K00"),("文字落幅" if routing.relay(s) else f"K{i+1:02}"),s["prompt"],s["check"]]
         d=s.get("direction") or {}
         w.writerow(clean(row+[d.get(k,"") for k in performance.SETUP_FIELDS]))
         if d:

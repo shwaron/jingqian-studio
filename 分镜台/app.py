@@ -1,5 +1,7 @@
 """Mirror Studio, Windows local web application. Loopback only, user-initiated actions only."""
 import argparse
+import os
+import harness_http
 import hashlib
 import json
 import mimetypes
@@ -17,43 +19,75 @@ from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 import zipfile
-from board import ROOT,DEFAULT,project,read,put,board,stamp,now,require,lock,review_for,record,build,digest
+from board import ROOT,DEFAULT,project,read,put,board,stamp,now,require,lock,review_for,record,build,digest,fingerprint
 import workspace as w
+import animatic
 import director
 import workflow
 import binding
 import seedream
+import kling
+import kling_edit
 from pipeline import Pipeline
 
 PORT=18736
 WEB=ROOT/"web"
-BG={"seedream","submit","resume","ingest","assemble","director","recover","preview"}
+BG={"speech","batch","seedream","submit","resume","ingest","assemble","director","recover","preview"}
+BG.update({"klingGenerate","klingResume","klingEdit"})
 GATE=threading.Lock()
 BUSY={}
+BATCH_STOPS={}
 
 def link(root,file):
     return "/media/"+root.name+"/"+url.quote(file.relative_to(root).as_posix())
 
+def animatic_media(root,rel):
+    if len(rel.parts)!=2 or rel.parts[0]!="animatic":return False
+    if rel.name in animatic.FILES.values():return True
+    return animatic.allow_thumbnail(root,rel.name)
+
 def scenes(root):
     with GATE:busy=BUSY.get(root.name)
     current=w.index(root)
-    current["art"]=seedream.catalog(root,current["b"],current["inputs"])
+    current["kling"]=kling.status(root,current["b"])
+    current["animatic"]=animatic.describe(root,current["b"],lambda file:link(root,file))
+    current["art"]=seedream.catalog(root,current["b"],current["inputs"],current["proposals"])
     current["harnessConfig"]=workflow.client_config()
     current["bindingGuide"]=dict(modes=binding.MODES,headings=binding.HEADINGS,fields=binding.FIELDS,
                           prompts={a["key"]:binding.draw_prompt(a,current["b"]["look"]) for a in current["b"].get("assets",[])})
     current["jobs"]=[read(f) for f in sorted((root/"jobs").glob("*.json"),reverse=True)[:25]]
-    with GATE:current["busy"]=BUSY.get(root.name) or busy
+    with GATE:
+        current["busy"]=BUSY.get(root.name) or busy
+        for j in current["jobs"]:
+            if j["id"] in BATCH_STOPS:j["stopping"]=BATCH_STOPS[j["id"]].is_set()
     for job in current["jobs"]:
         if job["status"]=="running" and job["id"]!=current["busy"]:
             job.update(status="failed",error="任务记录未正常结束。请先核实已有进度，勿重复付费。")
     return current
 
-def dispatch(p,a,file=None):
+def dispatch(p,a,file=None,stop=None):
     op=a["op"]
+    # This read-only account check can take a while. Do not block timeline work.
+    if op=="klingCheck":
+        require(a.get("version")==board(p,True)["version"],"项目版本已变化。刷新页面后重试。")
+        return kling.check()
     with lock(p):
         b=board(p,True)
         require(a.get("version")==b["version"],"项目版本已变化。刷新页面后重试。")
         s=a.get("shot")
+        if op=="klingPlan":return kling.plan(p,a.get("shots"))
+        if op=="klingRevoke":return kling.revoke(p,a.get("confirmation"))
+        if op=="klingGenerate" and a.get("useGrant") is True:
+            grant=kling.authorized_plan(p,a.get("confirmation"))
+            require(grant["shots"]==a.get("shots"),"镜头范围与单次授权不符")
+            return kling.run(p,grant["confirmation"],stop)
+        if op in ("klingApprove","klingGenerate"):
+            grant=kling.approve(p,a.get("shots"),a.get("confirmation"),a.get("authorized"))
+            if op=="klingApprove":return grant
+            return kling.run(p,grant["confirmation"],stop)
+        if op=="klingResume":return kling.resume(p,s)
+        if op=="klingEditPlan":return kling_edit.edit_plan(p)
+        if op=="klingEdit":return kling_edit.edit(p,cuts=a.get("cuts"),subtitles=a.get("subtitles",False))
         if op=="artPlan":return seedream.plan(p,b,a.get("key"),a.get("model",""),a.get("prompt",""))
         if op=="seedream":return seedream.generate(p,b,a)
         if op=="review":
@@ -62,14 +96,18 @@ def dispatch(p,a,file=None):
             record(p,b,a["form"],"studio")
             build(p,b)
         elif op=="diff":
+            from harness import revision_key
             draft=board(p,True,a["story"])
             changes=w.impact(b,draft)
+            changes["previewId"]=revision_key(p,b,a["story"])
             changes["prompts"]=[dict(id=s["id"],prompt=s["prompt"]) for i,s in enumerate(draft["shots"])
                                 if i>=len(b["shots"]) or s["prompt"]!=b["shots"][i]["prompt"]]
             changes["plans"]=[s.get("inputPlan") for s in draft["shots"]]
             return changes
         elif op=="edit":
-            return w.replace(p,b,a["story"],str(a["label"])[:100])
+            from harness import write_revision,revision_key
+            # Older local UI clients already send a versioned full document.
+            return write_revision(p,b,a["story"],str(a["label"])[:100],a.get("previewId",revision_key(p,b,a["story"])))
         elif op=="restore":return w.restore(p,b,a["target"])
         elif op=="recover":w.recover(p,a["target"])
         elif op=="frame":return w.set_frame(p,b,a["key"],file)
@@ -80,12 +118,32 @@ def dispatch(p,a,file=None):
             require(any(x.get("codec_type")=="audio" for x in probe["streams"]),"未检测到音频轨道")
             put(p/"mix.json",dict(name=file.name,seconds=float(probe["format"]["duration"])))
         elif op=="export":return dict(url=link(p,w.export(p,b)))
+        elif op=="speech":w.speech.scan(p,b,w.progress(p,b))
         elif op=="preview":w.media.preview(p,b)
         elif op=="director":
             proposal=director.propose(b,read(p/"story.json"),review_for(p,b),a["kind"],a["direction"])
             key=stamp()
             if a["kind"]!="audit":board(p,True,proposal)
             put(p/"proposals"/(key+".json"),dict(id=key,version=b["version"],time=now(),kind=a["kind"],data=proposal))
+        elif op=="applyArtSet":
+            ids=a.get("proposals")
+            require(isinstance(ids,list) and 0<len(ids)<=100 and a.get("confirmed") is True,"请先确认本组候选图")
+            items=[]
+            pictures={}
+            for key in ids:
+                require(isinstance(key,str) and re.fullmatch("[0-9a-f]{28}",key),"无效候选图")
+                item=read(p/"proposals"/(key+".json"))
+                require(item["id"]==key and item["kind"]=="harness" and item.get("media") and workflow.applicable(p,b,item),"候选图已失效，请重新核对")
+                target=item["media"]["key"]
+                require(target not in pictures,"每项只能选择一个版本")
+                pictures[target]=workflow.proposal_png(p,item)
+                items.append(item)
+            result=w.set_artwork(p,b,pictures,f"采纳 {len(items)} 张候选图")
+            version=board(p,True)["version"]
+            for item in items:
+                item.update(decision="applied",appliedVersion=version,reviewed=now())
+                put(p/"proposals"/(item["id"]+".json"),item)
+            return result
         elif op in ("apply","decline"):
             k=a["proposal"]
             require(re.fullmatch("[0-9a-f-]+",k),"无效草案")
@@ -106,13 +164,19 @@ def dispatch(p,a,file=None):
             return result
         elif op=="pack":
             folder,_=Pipeline(p).package(s)
-            bundle=folder/("kling.zip" if b["settings"]["model"]==w.KLING else "seedance.zip")
+            bundle=folder/("kling.zip" if b["settings"]["model"] in (w.KLING,w.routing.KLING45) else "seedance.zip")
             with zipfile.ZipFile(bundle,"w") as z:
                 order=read(folder/"输入清单.json")["order"]
                 for name in (*order,"输入清单.json","prompt.txt","导演表演单.md","request.json","交接说明.txt"):
                     z.write(folder/name,name)
-                if len(order)==2:z.write(folder/"kling-bailian.template.json","kling-bailian.template.json")
+                if (folder/"kling-bailian.template.json").is_file():z.write(folder/"kling-bailian.template.json","kling-bailian.template.json")
             return dict(url=link(p,bundle))
+        elif op=="batchPlan":
+            plan=w.batch_plan(Pipeline(p),a.get("shots"))
+            return dict(plan,confirmation=fingerprint(plan))
+        elif op=="batch":
+            require(stop is not None and a.get("authorized") is True,"请先核对批量生成费用并授权")
+            return dict(reason=Pipeline(p).run_batch(a.get("shots"),a.get("confirmation"),600,stop))
         elif op=="submit":Pipeline(p).submit(s,a.get("charge"),600,reviewed=a.get("reviewed"))
         elif op=="resume":Pipeline(p).resume(s,600,a.get("tid") or None)
         elif op=="ingest":Pipeline(p).ingest(s,file)
@@ -130,14 +194,22 @@ def queue(app,p,a,file):
         require(p.name not in BUSY,"本集还有任务正在处理。")
         jid=stamp()
         job=dict(id=jid,op=a["op"],shot=a.get("shot"),time=now(),status="running",version=a["version"])
+        stop=threading.Event() if a["op"] in ("batch","klingGenerate") else None
+        if stop is not None:
+            ids=a.get("shots")
+            require(isinstance(ids,list) and ids and all(isinstance(x,str) and re.fullmatch("S[0-9]{2,4}",x) for x in ids),"请选择镜头")
+            job.update(shots=ids,shot=ids[0]+" – "+ids[-1])
         path=p/"jobs"/(jid+".json")
         put(path,job)
         BUSY[p.name]=jid
+        if stop is not None:BATCH_STOPS[jid]=stop
     def execute():
         try:
-            result=dispatch(p,a,file)
+            result=dispatch(p,a,file,stop)
             if job["op"]=="seedream":job.update(proposal=result["id"],shot=a["key"])
-            job.update(status="done")
+            if job["op"]=="klingEdit":job["file"]=result["file"]
+            if (stop is not None or job["op"]=="klingResume") and result.get("reason"):job.update(status="paused",error=result["reason"])
+            else:job.update(status="done")
         except Exception as e:
             message=str(e)[:260] if isinstance(e,(ValueError,FileNotFoundError)) else "未完成，请检查项目或模型配置"
             if isinstance(e,subprocess.TimeoutExpired):message="执行超时，请保留任务编号并检查进度"
@@ -147,10 +219,14 @@ def queue(app,p,a,file):
                 job["end"]=now()
                 put(path,job)
             finally:
-                with GATE:BUSY.pop(p.name,None)
+                with GATE:
+                    BUSY.pop(p.name,None)
+                    BATCH_STOPS.pop(jid,None)
     try:app.workers.submit(execute)
     except RuntimeError:
-        with GATE:BUSY.pop(p.name,None)
+        with GATE:
+            BUSY.pop(p.name,None)
+            BATCH_STOPS.pop(jid,None)
         raise ValueError("任务未入队，工作台正在退出") from None
     return dict(job=jid)
 
@@ -203,8 +279,10 @@ class Handler(BaseHTTPRequestHandler):
         args=dict(url.parse_qsl(path.query))
         try:
             if route=="/":return self.out(200,(WEB/"index.html").read_text(encoding="utf-8").replace("__SESSION__",self.server.token).encode(),"text/html; charset=utf-8")
-            if route=="/health":return self.out(200,{"app":"jingqian-studio","root":self.server.instance})
-            if route in ("/style.css","/studio.js","/acting.js","/flow.js","/flow.css","/seedream.js","/lucide.min.js"):return serve_file(self,WEB/route[1:])
+            if route=="/health":return self.out(200,{"app":"jingqian-studio","root":self.server.instance,"harness":"v1"})
+            if route==harness_http.PREFIX+"schema":return self.out(200,harness_http.schema())
+            if route in ("/director-sheet.js","/director-sheet.css"):return serve_file(self,WEB/route[1:])
+            if route in ("/style.css","/studio.js","/acting.js","/flow.js","/flow.css","/seedream.js","/kling.js","/lucide.min.js"):return serve_file(self,WEB/route[1:])
             if route=="/api/proposal-image":
                 p=project(args["id"]);k=args["proposal"]
                 require(re.fullmatch("[0-9a-f]{28}",k),"无效草案")
@@ -220,17 +298,26 @@ class Handler(BaseHTTPRequestHandler):
                 file=(base/name).resolve()
                 require(file.is_relative_to(base) and file.is_file(),"素材不存在")
                 rel=file.relative_to(base)
-                require((rel.parts[0]=="frames" and file.suffix==".png") or
+                require((name==rel.as_posix() and animatic_media(base,rel)) or
+                        (rel.parts[0]=="frames" and file.suffix==".png") or
                         (rel.parts[0]=="uploads" and file.suffix in (".wav",".mp3",".m4a")) or
-                        (rel.parts[0] in ("exports","production") and file.suffix in (".png",".mp4",".zip",".srt",".ass",".csv")),"未发布该文件")
+                        (rel.parts[0] in ("exports","production") and file.suffix in (".png",".mp4",".zip",".srt",".ass",".csv")) or
+                        (rel.parts[0]=="production" and file.name=="platform-tail.jpg") or
+                        (rel.parts[0]=="production" and file.name.startswith("voice-") and file.suffix==".wav"),"未发布该文件")
                 return serve_file(self,file)
             self.out(404,{})
         except (ConnectionResetError,ConnectionAbortedError,BrokenPipeError):pass
         except Exception as e:self.out(404,dict(error=str(e)[:180]))
     def do_POST(self):
-        if not (self.allowed() and self.headers.get("X-Studio")==self.server.token and
-                self.headers.get("Origin")=="http://"+self.headers["Host"]):
+        path=url.urlsplit(self.path).path
+        if path.startswith(harness_http.PREFIX):
+            def busy(key):
+                with GATE:return isinstance(key,str) and key in BUSY
+            return harness_http.post(self,path[len(harness_http.PREFIX):],busy)
+        if not self.allowed() or self.headers.get("Origin")!="http://"+self.headers["Host"]:
             return self.out(403,dict(error="请从本机工作台操作"))
+        if self.headers.get("X-Studio")!=self.server.token:
+            return self.out(403,dict(code="session_expired",error="工作台会话已更新，本次操作未执行。请刷新页面后重试。"))
         try:
             parsed=url.urlsplit(self.path)
             length=int(self.headers.get("Content-Length","0"))
@@ -263,6 +350,12 @@ class Handler(BaseHTTPRequestHandler):
                     threading.Thread(target=self.server.shutdown,daemon=True).start()
                     return
                 p=project(a["id"])
+                if op=="stopBatch":
+                    with GATE:
+                        jid=BUSY.get(p.name)
+                        require(jid and jid==a.get("job") and jid in BATCH_STOPS,"批次已结束或发生变化")
+                        BATCH_STOPS[jid].set()
+                    return self.out(200,dict(ok=True))
                 require(op not in ("frame","ingest","mix"),"需要上传文件")
             else:return self.out(404,{})
             require(p.name not in BUSY,"本项目正在处理，请完成后继续")
@@ -271,9 +364,14 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError,TypeError,KeyError,AttributeError,IndexError,OSError,subprocess.SubprocessError) as e:
             self.out(409,dict(error=str(e)[:250]))
 class LocalApp(ThreadingHTTPServer):
+    # Windows permits two SO_REUSEADDR listeners on a single port. Use the
+    # existing workbench or switch to the upgrade port instead.
+    allow_reuse_address = os.name!="nt"
     def __init__(self,port):
         super().__init__(("127.0.0.1",port),Handler)
         self.token=secrets.token_hex(32)
+        client_key=os.environ.get("JINGQIAN_HARNESS_TOKEN","")
+        self.harness_token=client_key if re.fullmatch(r"[!-~]{32,256}",client_key) else ""
         self.instance=hashlib.sha256(str(ROOT).encode()).hexdigest()[:16]
         self.workers=ThreadPoolExecutor(max_workers=3)
     def server_close(self):
@@ -282,17 +380,28 @@ class LocalApp(ThreadingHTTPServer):
 def main():
     args=argparse.ArgumentParser()
     args.add_argument("--open",action="store_true")
-    args.add_argument("--port",type=int,default=PORT)
+    args.add_argument("--port",type=int,default=None)
     opts=args.parse_args()
-    origin=f"http://127.0.0.1:{opts.port}/"
-    try:service=LocalApp(opts.port)
-    except OSError:
-        with urllib.request.urlopen(origin+"health",timeout=2) as check:
-            require(json.load(check).get("root")==hashlib.sha256(str(ROOT).encode()).hexdigest()[:16],"端口冲突")
-        if opts.open:webbrowser.open(origin)
-        return
+    companion=opts.port is not None and opts.port!=PORT
+    ports=[opts.port] if opts.port is not None else list(dict.fromkeys([workflow.web_port(),PORT,PORT+1]))
+    for port in ports:
+        origin=f"http://127.0.0.1:{port}/"
+        try:
+            service=LocalApp(port)
+            break
+        except OSError:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(origin+"health",timeout=2) as check:
+                info=json.load(check)
+                require(info.get("root")==hashlib.sha256(str(ROOT).encode()).hexdigest()[:16],"端口冲突")
+            if not info.get("harness") and opts.port is None:
+                companion=True
+                continue
+            if opts.open:webbrowser.open(origin)
+            return
+    else:raise RuntimeError("请通过 --port 指定可用的本机端口。")
     with service:
-        for f in PROJECTS_JOBS():
+        put(ROOT/".workbench-port",str(service.server_port))
+        for f in (() if companion or service.server_port!=PORT else PROJECTS_JOBS()):
             d=read(f)
             if d["status"]=="running":
                 put(f,dict(d,status="failed",error="上次程序中断，请检查已有任务号，不要重复提交。"))

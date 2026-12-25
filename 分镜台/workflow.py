@@ -10,6 +10,16 @@ from board import (ROOT,project,board,read,put,digest,require,now,stamp,review_f
                    is_approved,fingerprint)
 import workspace as w
 
+def web_port():
+    try:
+        n=int((ROOT/".workbench-port").read_text(encoding="ascii").strip())
+        if 1024<=n<=65535:return n
+    except (ValueError,OSError):pass
+    return 18736
+
+def web_origin():
+    return f"http://127.0.0.1:{web_port()}"
+
 def client_config():
     engine=Path(sys.executable)
     if engine.name.lower()=="pythonw.exe":
@@ -35,7 +45,7 @@ def find_issues(b):
         for key in s.get("refs",[]):
             a=assets[key]
             if not a.get("profile"):flag(a["name"]+" 还没有完整设定")
-            if not a.get("sha"):flag(a["name"]+" 待补参考图")
+            if not a.get("sha") and (not routing.relay(s) or any(c["key"]==key for c in routing.files_for(s))):flag(a["name"]+" 待补参考图")
     for key,a in assets.items():
         if not w.usage(b,key):issues.append(dict(id=key,severity="info",message=a["name"]+" 尚未用于任何镜头"))
     return issues
@@ -43,24 +53,29 @@ def find_issues(b):
 def endpoint(b,prod,i):
     s=b["shots"][i];frames=b["frames"]
     first=frames[i];last=frames[i+1]
-    previous=prod["accepted"][i-1] if i and i<=len(prod["accepted"]) else None
-    actual=("production/"+b["version"]+"/"+previous["take"]+"/last.png") if previous else ""
+    chain=prod["accepted"]+prod.get("relay",[])
+    previous=chain[i-1] if i and i<=len(chain) else None
+    source="approved_tail" if i<=len(prod["accepted"]) else "candidate_tail"
+    actual=("production/"+b["version"]+"/"+previous["take"]+"/"+w.media.relay_name(previous["qc"])) if previous else ""
     return dict(first=dict(role=routing.roles(s)[0],guide=f"K{i:02}",guideFile=first["file"],
                 file=actual or (first["file"] if not i and first["sha"] else None),
-                source="approved_tail" if previous else ("waiting_for_tail" if i else "opening_frame"),
+                source=source if previous else ("waiting_for_tail" if i else "opening_frame"),
                 sha=previous["qc"]["tail_sha"] if previous else (None if i else first["sha"]),
                 previous=f"S{i:02}" if i else None),
-                last=dict(role=routing.roles(s)[1],guide=f"K{i+1:02}",file=last["file"] if last["sha"] else None,sha=last["sha"]),
+                last=None if routing.relay(s) else dict(role=routing.roles(s)[1],guide=f"K{i+1:02}",file=last["file"] if last["sha"] else None,sha=last["sha"]),
                 text=s["prompt"],duration=s["seconds"],settings=routing.settings_for(b,s),references=routing.files_for(s))
 
 def status(b,form,prod,outputs=(),proposals=()):
     shots=b["shots"];n=len(shots);assets=entity_map(b)
     first=next((x["id"] for x in form["decisions"] if x["decision"]!="approve"),None)
     review=Counter(x["decision"] for x in form["decisions"])
-    frame_count=sum(bool(f["sha"]) for f in b["frames"])
+    needed=routing.required_frames(b)
+    frame_count=sum(bool(b["frames"][k]["sha"]) for k in needed)
     mapped=sum("bindings" in s for s in shots)
     complete=sum(bool(a.get("profile")) for a in assets.values())
     images=sum(bool(a.get("sha")) for a in assets.values())
+    required={k for s in shots if not routing.relay(s) for k in s.get("refs",[])}
+    required.update(x["key"] for s in shots for x in routing.files_for(s))
     rich=sum(bool(s.get("direction")) for s in shots)
     accepted=len(prod["accepted"])
     issues=find_issues(b)
@@ -69,9 +84,12 @@ def status(b,form,prod,outputs=(),proposals=()):
         steps.append(dict(key=key,name=name,num=num,total=total,complete=bool(total and num==total),action=action))
     step("script","剧本",rich,n,"script")
     step("assets","设定",complete,len(assets),"assets")
-    step("reference","参考图",images,len(assets),"assets")
+    if any(routing.relay(s) for s in shots):
+        step("reference","参考图",sum(bool(assets[k].get("sha")) for k in required),len(required),"assets")
+        if not required:steps[-1]["complete"]=True
+    else:step("reference","参考图",images,len(assets),"assets")
     step("bindings","绑定",mapped,n,"flow")
-    step("frames","关键帧",frame_count,len(b["frames"]),"assets")
+    step("frames","关键帧",frame_count,len(needed),"assets")
     step("review","分镜审核",review["approve"],n,"board")
     step("shoot","实片验收",accepted,n,"shoot")
     step("edit","剪辑交付",int(bool(outputs)),1,"edit")
@@ -101,7 +119,7 @@ def status(b,form,prod,outputs=(),proposals=()):
                     review=dict(review),accepted=accepted,frames=frame_count),
                 issues=issues,proposalIds=[x["id"] for x in proposals],
                 policy=dict(remoteGeneration=False,humanReview=True,imageInputs=sorted({r for s in shots for r in routing.roles(s)}),mutuallyExclusive=True),
-                ui="http://127.0.0.1:18736/?id="+b["project"]+"&view=flow")
+                ui=web_origin()+"/?id="+b["project"]+"&view=flow")
 
 def graph(b,form,prod,shot=None):
     nodes={};edges=[]
@@ -136,7 +154,7 @@ def graph(b,form,prod,shot=None):
         edge(text,review,"requires_review")
         gen=node("take:"+sid,"take",sid+" 实片",accepted=i<len(prod["accepted"]))
         edge(review,gen,"human_gate")
-        for n in [i,i+1]:
+        for n in ([i] if routing.relay(s) else [i,i+1]):
             f=b["frames"][n];key=f"K{n:02}"
             src=node("frame:"+key,"frame",key,file=f["file"],sha=f["sha"])
             edge(src,gen,"guide_first" if i and n==i else routing.roles(s)[n-i],number=n-i+1)
@@ -192,10 +210,10 @@ def stage(p,b,doc,label,report,extra=None):
                         data=doc,label=label,impact=report,media=extra))
     result=read(target)
     return dict(**report,id=key,status=result.get("decision","pending"),
-                humanReview=f"http://127.0.0.1:18736/?id={b['project']}&view=flow&proposal={key}",
+                  humanReview=f"{web_origin()}/?id={b['project']}&view=flow&proposal={key}",
                 message="此前已退回，请读取意见并修订后另交。" if result.get("decision")=="returned" else "已保存到本机草案箱，等待用户在工作台决定。当前项目、审核与视频任务未改变。")
 
-def stage_art(p,b,key,file,label,origin=None):
+def stage_art(p,b,key,file,label,origin=None,audition=None):
     frame=re.fullmatch("K[0-9]{2}",key)
     require((frame and int(key[1:])<len(b["frames"])) or key in entity_map(b),"镜号或资产不存在")
     from PIL import Image
@@ -203,7 +221,9 @@ def stage_art(p,b,key,file,label,origin=None):
     with Image.open(file) as im:
         width,height=im.size
         require(im.format=="PNG" and max(im.size)<=4096 and min(im.size)>0,"PNG 长边须不超过 4096")
-        if frame:require(abs(width/height-9/16)<.012 and width>=300,"关键帧须为竖屏 9:16，宽至少 300")
+        if frame:
+            from board import check_shape
+            check_shape(b["settings"],width,height,key)
         im.verify()
     sha=w.pack_frame(p,file)
     previous=b["frames"][int(key[1:])]["sha"] if frame else entity_map(b)[key].get("sha")
@@ -216,4 +236,5 @@ def stage_art(p,b,key,file,label,origin=None):
                 relay=[f"S{i+1:02}" for i in range(min(affected_video),len(b["shots"]))] if affected_video else [],issues=[])
     media=dict(key=key,sha=sha,width=width,height=height)
     if origin:media["origin"]=origin
+    if audition:media["audition"]=audition
     return stage(p,b,read(p/"story.json"),label,report,media)

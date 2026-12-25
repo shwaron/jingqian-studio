@@ -295,7 +295,10 @@
 .planLimit{padding:9px 12px;background:#22302d;color:#b5ddcf;border-radius:7px;font-size:13px}
 .inputModes,.refChoices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
 .inputModes label,.pickImg{display:flex;align-items:center;gap:9px;cursor:pointer;border:1px solid #3a4046;border-radius:9px;padding:13px;background:#202328;font-size:14px}
-.inputModes label{flex-wrap:wrap}
+.inputModes{grid-template-columns:repeat(4,minmax(0,1fr))}
+.inputModes label{flex-wrap:wrap;align-content:center}
+.inputModes input[type=radio]{width:auto;flex:none;margin:0;accent-color:var(--hot)}
+@media(max-width:960px){.inputModes{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .inputModes label small{width:100%}
 .pickImg:has(:checked){background:#1e302c;border-color:#558976}
 .pickImg span small{display:block}
@@ -325,3 +328,33 @@
 .artDialog .bar{flex-wrap:wrap}
 .artDialog .box{overflow-wrap:anywhere}
 @media(max-width:700px){.artGrid{grid-template-columns:minmax(0,1fr);gap:12px}.artPreview img{max-height:21vh}.artDialog .bar{gap:6px;padding:9px}.artDialog .bar button{padding:8px;font-size:12px}.artDialog .toolbar h3{overflow-wrap:anywhere}}
+
+/* Kling review and local trim controls */
+.klingSource{display:flex;align-items:center;gap:14px;min-width:0}
+.klingSource img{width:112px;height:165px;object-fit:contain;border-radius:7px;background:#101113}
+.klingSource>svg{width:32px;height:32px;color:var(--accent)}
+.klingSource .lines,.klingTask,.klingConnection{min-width:0;overflow-wrap:anywhere}
+.klingReview .batchDetail,.klingReview .stack,.klingReview .box{min-width:0;grid-template-columns:minmax(0,1fr)}
+.klingReview .videoPrompt{max-height:none;overflow-wrap:anywhere}
+.klingReview .hint input{flex-shrink:0}
+.klingCuts label{display:flex;align-items:center;gap:7px}
+.klingCuts input{width:100px}
+@media(max-width:520px){
+ .klingSource img{width:88px;height:148px}
+ .klingReview .bar{gap:6px;padding:8px}
+ .klingReview .bar button{flex:auto;padding:7px 9px}
+ .klingReview .bar button[data-a="close"]{display:none}
+ .klingCuts input{width:88px}
+}
+
+.klingEditGrid{display:grid;grid-template-columns:minmax(235px,2fr) minmax(300px,3fr);gap:22px;align-items:start}
+.klingEditGrid .klingPreview{position:sticky;top:65px;gap:10px}
+.klingEditGrid .player{height:42vh}
+.klingEditGrid .klingClip{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.klingEditGrid .klingCuts{margin-left:auto}
+@media(max-width:760px){
+ .klingEditGrid{grid-template-columns:minmax(0,1fr)}
+ .klingEditGrid .klingPreview{position:static}
+ .klingEditGrid .player{height:32vh}
+ .klingEditGrid .klingCuts{margin-left:0}
+}
